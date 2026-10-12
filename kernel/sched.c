@@ -8,6 +8,7 @@ extern void __task_resume(uint32_t sp, uint32_t entry);
 static tcb_t    g_tasks[MAX_TASKS];
 static uint32_t g_ready_bitmap = 0;
 static uint32_t g_prio_bitmap  = 0;
+static uint32_t g_ready_by_prio[32] = {0};
 static uint32_t g_alive_count  = 0;
 static uint32_t g_current      = 0;
 static uint32_t g_count        = 0;
@@ -25,7 +26,6 @@ static const uint32_t g_user_stack_top[MAX_TASKS] = {
     0x80513000, 0x80517000, 0x8051B000, 0x8051F000,
 };
 
-/* O(1) ctz via De Bruijn — portable, no Zbb needed */
 static const uint8_t debruijn32[32] = {
     0,  1, 28,  2, 29, 14, 24,  3, 30, 22, 20, 15, 25, 17,  4,  8,
     31, 27, 13, 23, 21, 19, 16,  7, 26, 12, 18,  6, 11,  5, 10,  9
@@ -47,6 +47,9 @@ void sched_init(void)
         g_tasks[i].sp       = 0;
         g_tasks[i].mepc     = 0;
         g_tasks[i].priority = 255;
+    }
+    for (uint32_t p = 0; p < 32; p++) {
+        g_ready_by_prio[p] = 0;
     }
     g_ready_bitmap = 0;
     g_prio_bitmap  = 0;
@@ -73,8 +76,9 @@ int sched_create(void (*entry)(void), uint8_t priority)
     t->priority = priority;
     t->state    = 1;
 
-    g_ready_bitmap |= (1UL << idx);
-    g_prio_bitmap  |= (1UL << priority);
+    g_ready_bitmap            |= (1UL << idx);
+    g_ready_by_prio[priority] |= (1UL << idx);
+    g_prio_bitmap             |= (1UL << priority);
     g_alive_count++;
 
     g_count++;
@@ -96,19 +100,14 @@ void sched_kill_current(void)
     uint32_t i = g_current;
     if (g_tasks[i].state == 0) return;
 
+    uint8_t p = g_tasks[i].priority;
+
     g_tasks[i].state = 0;
-    g_ready_bitmap &= ~(1UL << i);
+    g_ready_bitmap     &= ~(1UL << i);
+    g_ready_by_prio[p] &= ~(1UL << i);
     g_alive_count--;
 
-    uint8_t p = g_tasks[i].priority;
-    uint32_t still = 0;
-    for (uint32_t k = 0; k < g_count; k++) {
-        if (g_tasks[k].state != 0 && g_tasks[k].priority == p) {
-            still = 1;
-            break;
-        }
-    }
-    if (still == 0) {
+    if (g_ready_by_prio[p] == 0) {
         g_prio_bitmap &= ~(1UL << p);
     }
 }
@@ -143,18 +142,13 @@ uint32_t sched_tick(uint32_t current_sp)
         enter_idle();
     }
 
-    /* Highest-priority level with a ready task — O(1) */
     uint32_t p = ctz32(g_prio_bitmap);
-
-    /* Build ready mask for this priority level */
-    uint32_t group_ready = 0;
-    for (uint32_t i = 0; i < g_count; i++) {
-        if (g_tasks[i].state != 0 && g_tasks[i].priority == p) {
-            group_ready |= (1UL << i);
-        }
+    if (p >= 32) {
+        enter_idle();
     }
 
-    /* Round-robin within level */
+    uint32_t group_ready = g_ready_by_prio[p];
+
     uint32_t next;
     if (g_tasks[g_current].state != 0 && g_tasks[g_current].priority == p) {
         uint32_t after = group_ready & ~((1UL << (g_current + 1)) - 1UL);
