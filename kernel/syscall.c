@@ -91,6 +91,15 @@ uint32_t syscall_dispatch(uint32_t sp, uint32_t mepc)
         ret = (uint32_t)alloc_free(sched_current_id(), a0);
         break;
 
+    case SYS_PEEK_U32:
+        /* Only allow reads inside user region (M-mode reads on behalf of user) */
+        if (a0 < USER_REGION_START || a0 + 4U > USER_REGION_END) {
+            ret = 0;
+            break;
+        }
+        ret = *(volatile uint32_t *)a0;
+        break;
+
     default:
         ret = (uint32_t)-1;
         break;
