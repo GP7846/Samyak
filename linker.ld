@@ -29,9 +29,5 @@ SECTIONS
         *(.user.text*)
     }
 
-    .user.data 0x80500000 : {
-        *(.user.data*)
-    }
-
     _stack_top = ORIGIN(RAM) + LENGTH(RAM);
 }

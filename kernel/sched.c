@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include "sched.h"
+#include "pmp.h"
 #include "../hal/hal_uart.h"
 
 extern void __task_resume(uint32_t sp, uint32_t entry);
@@ -8,8 +9,11 @@ static tcb_t    g_tasks[MAX_TASKS];
 static uint32_t g_current = 0;
 static uint32_t g_count   = 0;
 
+static const uint32_t g_user_regions[MAX_TASKS] = {
+    0x80500000, 0x80502000, 0x80504000, 0x80506000,
+};
 static const uint32_t g_user_stack_tops[MAX_TASKS] = {
-    0x80502000, 0x80503000, 0x80504000, 0x80505000,
+    0x80502000, 0x80504000, 0x80506000, 0x80508000,
 };
 
 void sched_init(void)
@@ -46,6 +50,7 @@ void sched_start(void)
 {
     if (g_count == 0) return;
     g_current = 0;
+    pmp_set_task_region(g_user_regions[0]);
     __task_resume(g_tasks[0].sp, g_tasks[0].entry);
     while (1) { __asm__ volatile("wfi"); }
 }
@@ -55,10 +60,7 @@ void sched_kill_current(void)
     g_tasks[g_current].state = 0;
 }
 
-uint32_t sched_current_id(void)
-{
-    return g_current;
-}
+uint32_t sched_current_id(void) { return g_current; }
 
 uint32_t sched_tick(uint32_t current_sp)
 {
@@ -77,8 +79,9 @@ uint32_t sched_tick(uint32_t current_sp)
         next = (next + 1) % g_count;
         if (g_tasks[next].state != 0) break;
     }
-
     g_current = next;
+
+    pmp_set_task_region(g_user_regions[g_current]);
 
     __asm__ volatile("csrw mepc, %0" : : "r"(g_tasks[g_current].mepc));
     return g_tasks[g_current].sp;

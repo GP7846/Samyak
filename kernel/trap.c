@@ -14,6 +14,13 @@ uint32_t trap_handler(uint32_t mcause, uint32_t mepc, uint32_t sp)
         uint32_t code = mcause & ~MCAUSE_INT_FLAG;
         if (code == IRQ_M_TIMER) {
             hal_clint_set_timer_delta(CLINT_TIMER_FREQ);
+            uint32_t ca = *(volatile uint32_t *)0x80500000UL;
+            uint32_t cb = *(volatile uint32_t *)0x80502000UL;
+            hal_uart_puts("T A=");
+            hal_uart_puthex(ca);
+            hal_uart_puts(" B=");
+            hal_uart_puthex(cb);
+            hal_uart_puts("\n");
             return sched_tick(sp);
         }
         return sp;
