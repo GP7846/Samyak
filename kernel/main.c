@@ -17,16 +17,14 @@ __attribute__((section(".user.text")))
 static void task_b(void)
 {
     volatile uint32_t *c = (volatile uint32_t *)0x80504000UL;
-    uint32_t n = 0;
-    while (1) {
-        (*c)++;
-        n++;
-        if (n == 500U) {
-            /* Write to own guard page (0x80505000) — no PMP entry → fault */
-            volatile uint32_t *guard = (volatile uint32_t *)0x80505000UL;
-            *guard = 0xDEADBEEFUL;
-        }
-    }
+    while (1) { (*c)++; }
+}
+
+__attribute__((section(".user.text")))
+static void task_c(void)
+{
+    volatile uint32_t *c = (volatile uint32_t *)0x80508000UL;
+    while (1) { (*c)++; }
 }
 
 static void enable_interrupts(void)
@@ -53,13 +51,14 @@ void kmain(void)
     pmp_init();
     sched_init();
 
-    sched_create(task_a);
-    sched_create(task_b);
+    sched_create(task_a, 0);   /* priority 0 = highest */
+    sched_create(task_b, 1);   /* priority 1 = lower */
+    sched_create(task_c, 0);   /* priority 0 = highest */
 
     hal_clint_init();
     enable_interrupts();
 
-    hal_uart_puts("Starting stack guard demo...\n");
+    hal_uart_puts("Starting priority demo: A=pri0, B=pri1, C=pri0\n");
     sched_start();
 
     while (1) { __asm__ volatile("wfi"); }

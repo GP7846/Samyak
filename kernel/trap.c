@@ -16,10 +16,13 @@ uint32_t trap_handler(uint32_t mcause, uint32_t mepc, uint32_t sp)
             hal_clint_set_timer_delta(CLINT_TIMER_FREQ);
             uint32_t ca = *(volatile uint32_t *)0x80500000UL;
             uint32_t cb = *(volatile uint32_t *)0x80504000UL;
+            uint32_t cc = *(volatile uint32_t *)0x80508000UL;
             hal_uart_puts("T A=");
             hal_uart_puthex(ca);
             hal_uart_puts(" B=");
             hal_uart_puthex(cb);
+            hal_uart_puts(" C=");
+            hal_uart_puthex(cc);
             hal_uart_puts("\n");
             return sched_tick(sp);
         }
