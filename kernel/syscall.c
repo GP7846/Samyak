@@ -28,10 +28,7 @@ uint32_t syscall_dispatch(uint32_t sp, uint32_t mepc)
     switch (n) {
 
     case SYS_PUTS: {
-        if (a0 < USER_REGION_START || a0 >= USER_REGION_END) {
-            ret = (uint32_t)-1;
-            break;
-        }
+        if (a0 < USER_REGION_START || a0 >= USER_REGION_END) { ret = (uint32_t)-1; break; }
         uint32_t p = a0;
         while (p < USER_REGION_END) {
             char c = *(const char *)p;
@@ -42,9 +39,7 @@ uint32_t syscall_dispatch(uint32_t sp, uint32_t mepc)
         break;
     }
 
-    case SYS_YIELD:
-        do_switch = 1;
-        break;
+    case SYS_YIELD: do_switch = 1; break;
 
     case SYS_EXIT:
         sched_kill_current();
@@ -70,34 +65,19 @@ uint32_t syscall_dispatch(uint32_t sp, uint32_t mepc)
         break;
     }
 
-    case SYS_SLEEP:
-        sched_sleep_current(a0);
-        do_switch = 1;
-        break;
-
-    case SYS_TIME:
-        ret = sched_get_tick();
-        break;
-
-    case SYS_GETPID:
-        ret = sched_current_id();
-        break;
-
-    case SYS_ALLOC:
-        ret = alloc_block(sched_current_id());
-        break;
-
-    case SYS_FREE:
-        ret = (uint32_t)alloc_free(sched_current_id(), a0);
-        break;
+    case SYS_SLEEP: sched_sleep_current(a0); do_switch = 1; break;
+    case SYS_TIME:  ret = sched_get_tick(); break;
+    case SYS_GETPID: ret = sched_current_id(); break;
+    case SYS_ALLOC: ret = alloc_block(sched_current_id()); break;
+    case SYS_FREE:  ret = (uint32_t)alloc_free(sched_current_id(), a0); break;
 
     case SYS_PEEK_U32:
-        /* Only allow reads inside user region (M-mode reads on behalf of user) */
-        if (a0 < USER_REGION_START || a0 + 4U > USER_REGION_END) {
-            ret = 0;
-            break;
-        }
+        if (a0 < USER_REGION_START || a0 + 4U > USER_REGION_END) { ret = 0; break; }
         ret = *(volatile uint32_t *)a0;
+        break;
+
+    case SYS_SPAWN:
+        ret = (uint32_t)sched_spawn(a0, (uint8_t)a1);
         break;
 
     default:
@@ -112,8 +92,6 @@ uint32_t syscall_dispatch(uint32_t sp, uint32_t mepc)
         __asm__ volatile("csrw mepc, %0" : : "r"(new_mepc));
     }
 
-    if (do_switch != 0U) {
-        return sched_tick(sp);
-    }
+    if (do_switch != 0U) return sched_tick(sp);
     return sp;
 }

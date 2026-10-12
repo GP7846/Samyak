@@ -7,6 +7,7 @@
 extern void __task_resume(uint32_t sp, uint32_t entry);
 
 static tcb_t    g_tasks[MAX_TASKS];
+static uint32_t g_task_used = 0;   /* bitmap of used slots */
 static uint32_t g_ready_bitmap = 0;
 static uint32_t g_prio_bitmap  = 0;
 static uint32_t g_ready_by_prio[32] = {0};
@@ -15,17 +16,38 @@ static uint32_t g_current      = 0;
 static uint32_t g_count        = 0;
 static uint32_t g_tick         = 0;
 
+static task_template_t g_templates[MAX_TEMPLATES];
+static uint32_t        g_template_count = 0;
+
 static const uint32_t g_user_data[MAX_TASKS] = {
     0x80500000, 0x80504000, 0x80508000, 0x8050C000,
     0x80510000, 0x80514000, 0x80518000, 0x8051C000,
+    0x80520000, 0x80524000, 0x80528000, 0x8052C000,
+    0x80530000, 0x80534000, 0x80538000, 0x8053C000,
+    0x80540000, 0x80544000, 0x80548000, 0x8054C000,
+    0x80550000, 0x80554000, 0x80558000, 0x8055C000,
+    0x80560000, 0x80564000, 0x80568000, 0x8056C000,
+    0x80570000, 0x80574000, 0x80578000, 0x8057C000,
 };
 static const uint32_t g_user_stack[MAX_TASKS] = {
     0x80502000, 0x80506000, 0x8050A000, 0x8050E000,
     0x80512000, 0x80516000, 0x8051A000, 0x8051E000,
+    0x80522000, 0x80526000, 0x8052A000, 0x8052E000,
+    0x80532000, 0x80536000, 0x8053A000, 0x8053E000,
+    0x80542000, 0x80546000, 0x8054A000, 0x8054E000,
+    0x80552000, 0x80556000, 0x8055A000, 0x8055E000,
+    0x80562000, 0x80566000, 0x8056A000, 0x8056E000,
+    0x80572000, 0x80576000, 0x8057A000, 0x8057E000,
 };
 static const uint32_t g_user_stack_top[MAX_TASKS] = {
     0x80503000, 0x80507000, 0x8050B000, 0x8050F000,
     0x80513000, 0x80517000, 0x8051B000, 0x8051F000,
+    0x80523000, 0x80527000, 0x8052B000, 0x8052F000,
+    0x80533000, 0x80537000, 0x8053B000, 0x8053F000,
+    0x80543000, 0x80547000, 0x8054B000, 0x8054F000,
+    0x80553000, 0x80557000, 0x8055B000, 0x8055F000,
+    0x80563000, 0x80567000, 0x8056B000, 0x8056F000,
+    0x80573000, 0x80577000, 0x8057B000, 0x8057F000,
 };
 
 static const uint8_t debruijn32[32] = {
@@ -52,22 +74,34 @@ void sched_init(void)
         g_tasks[i].priority  = 255;
     }
     for (uint32_t p = 0; p < 32; p++) g_ready_by_prio[p] = 0;
+    g_task_used    = 0;
     g_ready_bitmap = 0;
     g_prio_bitmap  = 0;
     g_alive_count  = 0;
     g_current      = 0;
     g_count        = 0;
     g_tick         = 0;
+    g_template_count = 0;
 }
 
-int sched_create(void (*entry)(void), uint8_t priority)
+int sched_register_template(void (*entry)(void), uint8_t priority)
 {
-    if (g_count >= MAX_TASKS) return -1;
+    if (g_template_count >= MAX_TEMPLATES) return -1;
     if (priority >= 32) return -1;
+    uint32_t idx = g_template_count;
+    g_templates[idx].entry            = entry;
+    g_templates[idx].default_priority = priority;
+    g_template_count++;
+    return (int)idx;
+}
 
-    uint32_t idx = g_count;
+/* Internal: create a task at a specific slot */
+static int create_at_slot(uint32_t idx, void (*entry)(void), uint8_t priority)
+{
+    if (idx >= MAX_TASKS) return -1;
+    if (g_task_used & (1UL << idx)) return -1;
+
     tcb_t *t = &g_tasks[idx];
-
     uintptr_t top   = g_user_stack_top[idx];
     uintptr_t frame = top - 128;
     uint32_t *fp = (uint32_t *)frame;
@@ -78,19 +112,40 @@ int sched_create(void (*entry)(void), uint8_t priority)
     t->priority  = priority;
     t->state     = TASK_READY;
     t->wake_tick = 0;
+    t->id        = idx;
 
+    g_task_used               |= (1UL << idx);
     g_ready_bitmap            |= (1UL << idx);
     g_ready_by_prio[priority] |= (1UL << idx);
     g_prio_bitmap             |= (1UL << priority);
     g_alive_count++;
 
-    g_count++;
+    if (idx >= g_count) g_count = idx + 1;
     return (int)idx;
+}
+
+int sched_create(void (*entry)(void), uint8_t priority)
+{
+    if (priority >= 32) return -1;
+    /* Find free slot via bitmap */
+    uint32_t free_bits = ~g_task_used & 0xFFFFFFFFUL;
+    uint32_t idx = ctz32(free_bits);
+    if (idx >= MAX_TASKS) return -1;
+    return create_at_slot(idx, entry, priority);
+}
+
+int sched_spawn(uint32_t template_id, uint8_t priority)
+{
+    if (template_id >= g_template_count) return -1;
+    void (*entry)(void) = g_templates[template_id].entry;
+    if (priority == 0xFF) priority = g_templates[template_id].default_priority;
+    if (priority >= 32) return -1;
+    return sched_create(entry, priority);
 }
 
 void sched_start(void)
 {
-    if (g_count == 0) return;
+    if (g_ready_bitmap == 0) return;
     uint32_t idx = ctz32(g_ready_bitmap);
     g_current = idx;
     pmp_set_task_regions(g_user_data[idx], g_user_stack[idx]);
@@ -106,6 +161,7 @@ void sched_kill_current(void)
     uint8_t p = g_tasks[i].priority;
 
     g_tasks[i].state = TASK_DEAD;
+    g_task_used        &= ~(1UL << i);
     g_ready_bitmap     &= ~(1UL << i);
     g_ready_by_prio[p] &= ~(1UL << i);
     g_alive_count--;
@@ -153,7 +209,7 @@ void sched_block_current(void)
 
 void sched_wake_task(uint32_t id)
 {
-    if (id >= g_count) return;
+    if (id >= MAX_TASKS) return;
     if (g_tasks[id].state != TASK_BLOCKED) return;
     uint8_t p = g_tasks[id].priority;
     add_to_ready(id, p);
@@ -194,7 +250,6 @@ uint32_t sched_tick(uint32_t current_sp)
 {
     if (g_count == 0) return current_sp;
 
-    /* Save context for any alive task (READY, SLEEPING, BLOCKED) */
     if (g_tasks[g_current].state != TASK_DEAD) {
         uint32_t cur_mepc;
         __asm__ volatile("csrr %0, mepc" : "=r"(cur_mepc));

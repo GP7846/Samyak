@@ -10,11 +10,7 @@ SECTIONS
 {
     . = 0x80000000;
 
-    .text : {
-        *(.text.boot)
-        *(.text*)
-    } > RAM
-
+    .text : { *(.text.boot) *(.text*) } > RAM
     .rodata : { *(.rodata*) } > RAM
     .data   : { *(.data*) }   > RAM
 
@@ -27,6 +23,7 @@ SECTIONS
 
     .user.text 0x80400000 : {
         *(.user.text*)
+        *(.user.rodata*)
     }
 
     _stack_top = ORIGIN(RAM) + LENGTH(RAM);
