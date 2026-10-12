@@ -3,6 +3,7 @@
 #include "../hal/hal_uart.h"
 #include "sched.h"
 #include "ipc.h"
+#include "alloc.h"
 
 #define OFF_A0  32
 #define OFF_A1  36
@@ -60,7 +61,7 @@ uint32_t syscall_dispatch(uint32_t sp, uint32_t mepc)
         if (r < 0) {
             sched_block_current();
             do_switch = 1;
-            advance_mepc = 0;   /* re-execute ecall on wake */
+            advance_mepc = 0;
         } else {
             ret = from;
             frame[OFF_A1 / 4] = ptr;
@@ -80,6 +81,14 @@ uint32_t syscall_dispatch(uint32_t sp, uint32_t mepc)
 
     case SYS_GETPID:
         ret = sched_current_id();
+        break;
+
+    case SYS_ALLOC:
+        ret = alloc_block(sched_current_id());
+        break;
+
+    case SYS_FREE:
+        ret = (uint32_t)alloc_free(sched_current_id(), a0);
         break;
 
     default:

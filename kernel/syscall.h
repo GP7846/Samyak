@@ -11,6 +11,8 @@
 #define SYS_SLEEP   6
 #define SYS_TIME    7
 #define SYS_GETPID  8
+#define SYS_ALLOC   9
+#define SYS_FREE    10
 
 uint32_t syscall_dispatch(uint32_t sp, uint32_t mepc);
 
