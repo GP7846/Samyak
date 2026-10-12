@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include "../hal/hal_uart.h"
 #include "../hal/hal_clint.h"
+#include "pmp.h"
 
 extern void trap_entry(void);
 
@@ -24,8 +25,10 @@ void kmain(void)
 {
     hal_uart_init();
     hal_uart_puts("Samyak RTOS [OK]\n");
-    hal_uart_puts("Initializing Timer...\n");
 
+    pmp_init();
+
+    hal_uart_puts("Initializing Timer...\n");
     hal_clint_init();
     enable_interrupts();
 
