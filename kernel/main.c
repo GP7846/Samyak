@@ -3,27 +3,42 @@
 #include "../hal/hal_clint.h"
 #include "pmp.h"
 #include "sched.h"
+#include "syscall.h"
 
 extern void trap_entry(void);
 
 __attribute__((section(".user.text")))
+static uint32_t user_syscall(uint32_t n, uint32_t a)
+{
+    register uint32_t r_a0 __asm__("a0") = a;
+    register uint32_t r_a7 __asm__("a7") = n;
+    __asm__ volatile(
+        "ecall"
+        : "+r"(r_a0)
+        : "r"(r_a7)
+        : "memory"
+    );
+    return r_a0;
+}
+
+static const char msg_a[] __attribute__((section(".user.data"))) = "Hello from Task A";
+static const char msg_b[] __attribute__((section(".user.data"))) = "Hello from Task B";
+
+__attribute__((section(".user.text")))
 static void task_a(void)
 {
-    volatile uint32_t *c = (volatile uint32_t *)0x80510000UL;
     while (1) {
-        (*c)++;
+        user_syscall(SYS_PUTS, (uint32_t)msg_a);
+        for (volatile int i = 0; i < 800000; i++) { }
     }
 }
 
 __attribute__((section(".user.text")))
 static void task_b(void)
 {
-    volatile uint32_t *kernel = (volatile uint32_t *)0x80000000UL;
-    *kernel = 0xDEADBEEFUL;
-
-    volatile uint32_t *c = (volatile uint32_t *)0x80510004UL;
     while (1) {
-        (*c)++;
+        user_syscall(SYS_PUTS, (uint32_t)msg_b);
+        for (volatile int i = 0; i < 800000; i++) { }
     }
 }
 
