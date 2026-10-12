@@ -2,15 +2,14 @@
 .global __task_resume
 .align 4
 
-/* void __task_resume(uint32_t sp, uint32_t entry) */
 __task_resume:
     csrw mepc, a1
 
-    /* Set mstatus.MPP = 3 (M-mode on mret): bits 12:11 */
+    /* Clear MPP bits (12:11) → MPP = 00 (U-mode) */
     li   t0, 0x1800
-    csrs mstatus, t0
+    csrc mstatus, t0
 
-    /* Set mstatus.MPIE = 1 (bit 7): so MIE becomes 1 after mret */
+    /* Set MPIE (bit 7) → interrupts enabled after mret */
     li   t0, 0x80
     csrs mstatus, t0
 

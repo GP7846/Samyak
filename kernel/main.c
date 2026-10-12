@@ -6,17 +6,21 @@
 
 extern void trap_entry(void);
 
+__attribute__((section(".user.text")))
 static void task_a(void)
 {
+    volatile uint32_t *c = (volatile uint32_t *)0x80510000UL;
     while (1) {
-        hal_uart_putc('A');
+        (*c)++;
     }
 }
 
+__attribute__((section(".user.text")))
 static void task_b(void)
 {
+    volatile uint32_t *c = (volatile uint32_t *)0x80510004UL;
     while (1) {
-        hal_uart_putc('B');
+        (*c)++;
     }
 }
 

@@ -15,13 +15,8 @@ SECTIONS
         *(.text*)
     } > RAM
 
-    .rodata : {
-        *(.rodata*)
-    } > RAM
-
-    .data : {
-        *(.data*)
-    } > RAM
+    .rodata : { *(.rodata*) } > RAM
+    .data   : { *(.data*) }   > RAM
 
     .bss : {
         _bss_start = .;
@@ -30,6 +25,9 @@ SECTIONS
         _bss_end = .;
     } > RAM
 
-    . = ALIGN(16);
+    .user.text 0x80400000 : {
+        *(.user.text*)
+    }
+
     _stack_top = ORIGIN(RAM) + LENGTH(RAM);
 }
