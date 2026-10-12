@@ -9,7 +9,7 @@
 #define CLINT_MTIME_LOW     ((volatile uint32_t *)(CLINT_BASE + 0xBFF8UL))
 #define CLINT_MTIME_HIGH    ((volatile uint32_t *)(CLINT_BASE + 0xBFFCUL))
 
-#define CLINT_TIMER_FREQ    10000000ULL
+#define CLINT_TIMER_FREQ    100000ULL
 
 void     hal_clint_init(void);
 uint64_t hal_clint_get_time(void);

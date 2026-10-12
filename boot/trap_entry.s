@@ -38,7 +38,9 @@ trap_entry:
 
     csrr a0, mcause
     csrr a1, mepc
+    mv   a2, sp
     call trap_handler
+    mv   sp, a0
 
     lw x1,   0(sp)
     lw x3,   4(sp)

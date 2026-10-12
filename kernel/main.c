@@ -2,8 +2,23 @@
 #include "../hal/hal_uart.h"
 #include "../hal/hal_clint.h"
 #include "pmp.h"
+#include "sched.h"
 
 extern void trap_entry(void);
+
+static void task_a(void)
+{
+    while (1) {
+        hal_uart_putc('A');
+    }
+}
+
+static void task_b(void)
+{
+    while (1) {
+        hal_uart_putc('B');
+    }
+}
 
 static void enable_interrupts(void)
 {
@@ -27,14 +42,16 @@ void kmain(void)
     hal_uart_puts("Samyak RTOS [OK]\n");
 
     pmp_init();
+    sched_init();
 
-    hal_uart_puts("Initializing Timer...\n");
+    sched_create(task_a);
+    sched_create(task_b);
+
     hal_clint_init();
     enable_interrupts();
 
-    hal_uart_puts("Timer running. Listening for ticks...\n");
+    hal_uart_puts("Starting...\n");
+    sched_start();
 
-    while (1) {
-        __asm__ volatile("wfi");
-    }
+    while (1) { __asm__ volatile("wfi"); }
 }
