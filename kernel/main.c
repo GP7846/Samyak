@@ -1,0 +1,37 @@
+#include <stdint.h>
+#include "../hal/hal_uart.h"
+#include "../hal/hal_clint.h"
+
+extern void trap_entry(void);
+
+static void enable_interrupts(void)
+{
+    uint32_t mtvec_val = (uint32_t)&trap_entry;
+    __asm__ volatile("csrw mtvec, %0" : : "r"(mtvec_val));
+
+    uint32_t mie_val;
+    __asm__ volatile("csrr %0, mie" : "=r"(mie_val));
+    mie_val |= (1UL << 7);
+    __asm__ volatile("csrw mie, %0" : : "r"(mie_val));
+
+    uint32_t mstatus_val;
+    __asm__ volatile("csrr %0, mstatus" : "=r"(mstatus_val));
+    mstatus_val |= (1UL << 3);
+    __asm__ volatile("csrw mstatus, %0" : : "r"(mstatus_val));
+}
+
+void kmain(void)
+{
+    hal_uart_init();
+    hal_uart_puts("Samyak RTOS [OK]\n");
+    hal_uart_puts("Initializing Timer...\n");
+
+    hal_clint_init();
+    enable_interrupts();
+
+    hal_uart_puts("Timer running. Listening for ticks...\n");
+
+    while (1) {
+        __asm__ volatile("wfi");
+    }
+}
