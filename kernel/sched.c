@@ -9,10 +9,7 @@ static uint32_t g_current = 0;
 static uint32_t g_count   = 0;
 
 static const uint32_t g_user_stack_tops[MAX_TASKS] = {
-    0x80502000,
-    0x80503000,
-    0x80504000,
-    0x80505000,
+    0x80502000, 0x80503000, 0x80504000, 0x80505000,
 };
 
 void sched_init(void)
@@ -31,16 +28,12 @@ void sched_init(void)
 int sched_create(void (*entry)(void))
 {
     if (g_count >= MAX_TASKS) return -1;
-
     uint32_t idx = g_count;
     tcb_t *t = &g_tasks[idx];
-
-    uintptr_t top = g_user_stack_tops[idx];
+    uintptr_t top   = g_user_stack_tops[idx];
     uintptr_t frame = top - 128;
-
     uint32_t *fp = (uint32_t *)frame;
     for (int i = 0; i < 32; i++) fp[i] = 0;
-
     t->sp    = (uint32_t)frame;
     t->mepc  = (uint32_t)entry;
     t->entry = (uint32_t)entry;
@@ -57,6 +50,11 @@ void sched_start(void)
     while (1) { __asm__ volatile("wfi"); }
 }
 
+void sched_kill_current(void)
+{
+    g_tasks[g_current].state = 0;
+}
+
 uint32_t sched_tick(uint32_t current_sp)
 {
     if (g_count < 2) return current_sp;
@@ -64,10 +62,18 @@ uint32_t sched_tick(uint32_t current_sp)
     uint32_t cur_mepc;
     __asm__ volatile("csrr %0, mepc" : "=r"(cur_mepc));
 
-    g_tasks[g_current].sp   = current_sp;
-    g_tasks[g_current].mepc = cur_mepc;
+    if (g_tasks[g_current].state != 0) {
+        g_tasks[g_current].sp   = current_sp;
+        g_tasks[g_current].mepc = cur_mepc;
+    }
 
-    g_current = (g_current + 1) % g_count;
+    uint32_t next = g_current;
+    for (uint32_t i = 0; i < MAX_TASKS; i++) {
+        next = (next + 1) % g_count;
+        if (g_tasks[next].state != 0) break;
+    }
+
+    g_current = next;
 
     __asm__ volatile("csrw mepc, %0" : : "r"(g_tasks[g_current].mepc));
     return g_tasks[g_current].sp;

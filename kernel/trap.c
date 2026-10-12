@@ -28,6 +28,8 @@ uint32_t trap_handler(uint32_t mcause, uint32_t mepc, uint32_t sp)
     hal_uart_puthex(mcause);
     hal_uart_puts(" mepc=");
     hal_uart_puthex(mepc);
-    hal_uart_puts("\n");
-    while (1) { __asm__ volatile("wfi"); }
+    hal_uart_puts(" - killing task\n");
+
+    sched_kill_current();
+    return sched_tick(sp);
 }

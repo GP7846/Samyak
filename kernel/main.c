@@ -18,6 +18,9 @@ static void task_a(void)
 __attribute__((section(".user.text")))
 static void task_b(void)
 {
+    volatile uint32_t *kernel = (volatile uint32_t *)0x80000000UL;
+    *kernel = 0xDEADBEEFUL;
+
     volatile uint32_t *c = (volatile uint32_t *)0x80510004UL;
     while (1) {
         (*c)++;
