@@ -2,6 +2,7 @@
 #include "syscall.h"
 #include "../hal/hal_uart.h"
 #include "sched.h"
+#include "ipc.h"
 
 #define OFF_A0  32
 #define OFF_A1  36
@@ -16,8 +17,8 @@ uint32_t syscall_dispatch(uint32_t sp, uint32_t mepc)
     uint32_t *frame = (uint32_t *)sp;
     uint32_t n  = frame[OFF_A7 / 4];
     uint32_t a0 = frame[OFF_A0 / 4];
-    (void)frame[OFF_A1 / 4];
-    (void)frame[OFF_A2 / 4];
+    uint32_t a1 = frame[OFF_A1 / 4];
+    uint32_t a2 = frame[OFF_A2 / 4];
 
     uint32_t ret = 0;
     uint32_t do_switch = 0;
@@ -37,7 +38,6 @@ uint32_t syscall_dispatch(uint32_t sp, uint32_t mepc)
             p++;
         }
         hal_uart_putc('\n');
-        ret = 0;
         break;
     }
 
@@ -49,6 +49,23 @@ uint32_t syscall_dispatch(uint32_t sp, uint32_t mepc)
         sched_kill_current();
         do_switch = 1;
         break;
+
+    case SYS_SEND:
+        ret = (uint32_t)ipc_send(sched_current_id(), a0, a1, a2);
+        break;
+
+    case SYS_RECV: {
+        uint32_t from, ptr, size;
+        int r = ipc_recv(sched_current_id(), &from, &ptr, &size);
+        if (r < 0) {
+            ret = (uint32_t)-1;
+        } else {
+            ret = from;
+            frame[OFF_A1 / 4] = ptr;
+            frame[OFF_A2 / 4] = size;
+        }
+        break;
+    }
 
     default:
         ret = (uint32_t)-1;

@@ -4,32 +4,64 @@
 #include "pmp.h"
 #include "sched.h"
 #include "syscall.h"
+#include "ipc.h"
 
 extern void trap_entry(void);
 
+/* ---- syscall helpers in U-mode ---- */
+
 __attribute__((section(".user.text")))
-static uint32_t user_syscall(uint32_t n, uint32_t a)
+static uint32_t sys_puts(uint32_t ptr)
 {
-    register uint32_t r_a0 __asm__("a0") = a;
-    register uint32_t r_a7 __asm__("a7") = n;
-    __asm__ volatile(
-        "ecall"
-        : "+r"(r_a0)
-        : "r"(r_a7)
-        : "memory"
-    );
-    return r_a0;
+    register uint32_t a0 __asm__("a0") = ptr;
+    register uint32_t a7 __asm__("a7") = SYS_PUTS;
+    __asm__ volatile("ecall" : "+r"(a0) : "r"(a7) : "memory");
+    return a0;
 }
 
-static const char msg_a[] __attribute__((section(".user.data"))) = "Hello from Task A";
-static const char msg_b[] __attribute__((section(".user.data"))) = "Hello from Task B";
+__attribute__((section(".user.text")))
+static uint32_t sys_send(uint32_t target, uint32_t ptr, uint32_t size)
+{
+    register uint32_t a0 __asm__("a0") = target;
+    register uint32_t a1 __asm__("a1") = ptr;
+    register uint32_t a2 __asm__("a2") = size;
+    register uint32_t a7 __asm__("a7") = SYS_SEND;
+    __asm__ volatile("ecall" : "+r"(a0) : "r"(a1), "r"(a2), "r"(a7) : "memory");
+    return a0;
+}
+
+__attribute__((section(".user.text")))
+static int sys_recv(uint32_t *from, uint32_t *ptr, uint32_t *size)
+{
+    register uint32_t a0 __asm__("a0") = 0;
+    register uint32_t a1 __asm__("a1") = 0;
+    register uint32_t a2 __asm__("a2") = 0;
+    register uint32_t a7 __asm__("a7") = SYS_RECV;
+    __asm__ volatile("ecall" : "+r"(a0), "+r"(a1), "+r"(a2) : "r"(a7) : "memory");
+    if ((int32_t)a0 < 0) return -1;
+    *from = a0;
+    *ptr  = a1;
+    *size = a2;
+    return 0;
+}
+
+/* ---- user data buffers ---- */
+
+static const char ping[] __attribute__((section(".user.data"))) = "PING";
+static const char pong[] __attribute__((section(".user.data"))) = "PONG";
 
 __attribute__((section(".user.text")))
 static void task_a(void)
 {
     while (1) {
-        user_syscall(SYS_PUTS, (uint32_t)msg_a);
-        for (volatile int i = 0; i < 800000; i++) { }
+        sys_send(1, (uint32_t)ping, 5);
+        for (volatile int i = 0; i < 400000; i++) { }
+
+        uint32_t from, ptr, size;
+        if (sys_recv(&from, &ptr, &size) == 0) {
+            sys_puts(ptr);
+        }
+        for (volatile int i = 0; i < 400000; i++) { }
     }
 }
 
@@ -37,10 +69,16 @@ __attribute__((section(".user.text")))
 static void task_b(void)
 {
     while (1) {
-        user_syscall(SYS_PUTS, (uint32_t)msg_b);
-        for (volatile int i = 0; i < 800000; i++) { }
+        uint32_t from, ptr, size;
+        if (sys_recv(&from, &ptr, &size) == 0) {
+            sys_puts(ptr);
+            sys_send(0, (uint32_t)pong, 5);
+        }
+        for (volatile int i = 0; i < 400000; i++) { }
     }
 }
+
+/* ---- kernel side ---- */
 
 static void enable_interrupts(void)
 {
@@ -65,6 +103,7 @@ void kmain(void)
 
     pmp_init();
     sched_init();
+    ipc_init();
 
     sched_create(task_a);
     sched_create(task_b);
@@ -72,7 +111,7 @@ void kmain(void)
     hal_clint_init();
     enable_interrupts();
 
-    hal_uart_puts("Starting...\n");
+    hal_uart_puts("Starting IPC demo...\n");
     sched_start();
 
     while (1) { __asm__ volatile("wfi"); }

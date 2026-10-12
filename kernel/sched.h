@@ -19,5 +19,6 @@ int      sched_create(void (*entry)(void));
 void     sched_start(void);
 uint32_t sched_tick(uint32_t current_sp);
 void     sched_kill_current(void);
+uint32_t sched_current_id(void);
 
 #endif

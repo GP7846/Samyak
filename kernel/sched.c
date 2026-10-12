@@ -55,6 +55,11 @@ void sched_kill_current(void)
     g_tasks[g_current].state = 0;
 }
 
+uint32_t sched_current_id(void)
+{
+    return g_current;
+}
+
 uint32_t sched_tick(uint32_t current_sp)
 {
     if (g_count < 2) return current_sp;
