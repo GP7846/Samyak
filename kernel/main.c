@@ -3,28 +3,56 @@
 #include "../hal/hal_clint.h"
 #include "pmp.h"
 #include "sched.h"
+#include "syscall.h"
 
 extern void trap_entry(void);
 
 __attribute__((section(".user.text")))
+static uint32_t user_call1(uint32_t n, uint32_t a0)
+{
+    register uint32_t r_a0 __asm__("a0") = a0;
+    register uint32_t r_a7 __asm__("a7") = n;
+    __asm__ volatile("ecall" : "+r"(r_a0) : "r"(r_a7) : "memory");
+    return r_a0;
+}
+
+__attribute__((section(".user.text")))
+static uint32_t user_call0(uint32_t n)
+{
+    register uint32_t r_a0 __asm__("a0") = 0;
+    register uint32_t r_a7 __asm__("a7") = n;
+    __asm__ volatile("ecall" : "+r"(r_a0) : "r"(r_a7) : "memory");
+    return r_a0;
+}
+
+__attribute__((section(".user.text")))
 static void task_a(void)
 {
-    volatile uint32_t *c = (volatile uint32_t *)0x80500000UL;
-    while (1) { (*c)++; }
+    char *buf = (char *)0x80500000UL;
+    buf[0]='A'; buf[1]='\n'; buf[2]=0;
+    while (1) {
+        user_call1(SYS_PUTS, (uint32_t)buf);
+        user_call1(SYS_SLEEP, 5);
+    }
 }
 
 __attribute__((section(".user.text")))
 static void task_b(void)
 {
-    volatile uint32_t *c = (volatile uint32_t *)0x80504000UL;
-    while (1) { (*c)++; }
+    char *buf = (char *)0x80504000UL;
+    buf[0]='B'; buf[1]='\n'; buf[2]=0;
+    while (1) {
+        user_call1(SYS_PUTS, (uint32_t)buf);
+        user_call1(SYS_SLEEP, 7);
+    }
 }
 
 __attribute__((section(".user.text")))
-static void task_c(void)
+static void task_idle(void)
 {
-    volatile uint32_t *c = (volatile uint32_t *)0x80508000UL;
-    while (1) { (*c)++; }
+    while (1) {
+        user_call0(SYS_YIELD);
+    }
 }
 
 static void enable_interrupts(void)
@@ -51,14 +79,14 @@ void kmain(void)
     pmp_init();
     sched_init();
 
-    sched_create(task_a, 0);
-    sched_create(task_b, 1);
-    sched_create(task_c, 0);
+    sched_create(task_a, 0);       /* A: priority 0, sleeps 5 */
+    sched_create(task_b, 0);       /* B: priority 0, sleeps 7 */
+    sched_create(task_idle, 31);   /* idle task, lowest priority */
 
     hal_clint_init();
     enable_interrupts();
 
-    hal_uart_puts("Starting O(1) scheduler demo...\n");
+    hal_uart_puts("Starting sleep demo (A=5, B=7)...\n");
     sched_start();
 
     while (1) { __asm__ volatile("wfi"); }

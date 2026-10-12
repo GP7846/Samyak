@@ -37,7 +37,6 @@ uint32_t syscall_dispatch(uint32_t sp, uint32_t mepc)
             hal_uart_putc(c);
             p++;
         }
-        hal_uart_putc('\n');
         break;
     }
 
@@ -66,6 +65,19 @@ uint32_t syscall_dispatch(uint32_t sp, uint32_t mepc)
         }
         break;
     }
+
+    case SYS_SLEEP:
+        sched_sleep_current(a0);
+        do_switch = 1;
+        break;
+
+    case SYS_TIME:
+        ret = sched_get_tick();
+        break;
+
+    case SYS_GETPID:
+        ret = sched_current_id();
+        break;
 
     default:
         ret = (uint32_t)-1;

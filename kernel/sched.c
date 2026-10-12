@@ -2,6 +2,7 @@
 #include "sched.h"
 #include "pmp.h"
 #include "../hal/hal_uart.h"
+#include "../hal/hal_clint.h"
 
 extern void __task_resume(uint32_t sp, uint32_t entry);
 
@@ -12,6 +13,7 @@ static uint32_t g_ready_by_prio[32] = {0};
 static uint32_t g_alive_count  = 0;
 static uint32_t g_current      = 0;
 static uint32_t g_count        = 0;
+static uint32_t g_tick         = 0;
 
 static const uint32_t g_user_data[MAX_TASKS] = {
     0x80500000, 0x80504000, 0x80508000, 0x8050C000,
@@ -42,20 +44,20 @@ static inline uint32_t ctz32(uint32_t v)
 void sched_init(void)
 {
     for (uint32_t i = 0; i < MAX_TASKS; i++) {
-        g_tasks[i].state    = 0;
-        g_tasks[i].id       = i;
-        g_tasks[i].sp       = 0;
-        g_tasks[i].mepc     = 0;
-        g_tasks[i].priority = 255;
+        g_tasks[i].state     = TASK_DEAD;
+        g_tasks[i].id        = i;
+        g_tasks[i].sp        = 0;
+        g_tasks[i].mepc      = 0;
+        g_tasks[i].wake_tick = 0;
+        g_tasks[i].priority  = 255;
     }
-    for (uint32_t p = 0; p < 32; p++) {
-        g_ready_by_prio[p] = 0;
-    }
+    for (uint32_t p = 0; p < 32; p++) g_ready_by_prio[p] = 0;
     g_ready_bitmap = 0;
     g_prio_bitmap  = 0;
     g_alive_count  = 0;
     g_current      = 0;
     g_count        = 0;
+    g_tick         = 0;
 }
 
 int sched_create(void (*entry)(void), uint8_t priority)
@@ -71,10 +73,11 @@ int sched_create(void (*entry)(void), uint8_t priority)
     uint32_t *fp = (uint32_t *)frame;
     for (int i = 0; i < 32; i++) fp[i] = 0;
 
-    t->sp       = (uint32_t)frame;
-    t->mepc     = (uint32_t)entry;
-    t->priority = priority;
-    t->state    = 1;
+    t->sp        = (uint32_t)frame;
+    t->mepc      = (uint32_t)entry;
+    t->priority  = priority;
+    t->state     = TASK_READY;
+    t->wake_tick = 0;
 
     g_ready_bitmap            |= (1UL << idx);
     g_ready_by_prio[priority] |= (1UL << idx);
@@ -98,11 +101,11 @@ void sched_start(void)
 void sched_kill_current(void)
 {
     uint32_t i = g_current;
-    if (g_tasks[i].state == 0) return;
+    if (g_tasks[i].state == TASK_DEAD) return;
 
     uint8_t p = g_tasks[i].priority;
 
-    g_tasks[i].state = 0;
+    g_tasks[i].state = TASK_DEAD;
     g_ready_bitmap     &= ~(1UL << i);
     g_ready_by_prio[p] &= ~(1UL << i);
     g_alive_count--;
@@ -112,13 +115,30 @@ void sched_kill_current(void)
     }
 }
 
-uint32_t sched_current_id(void) { return g_current; }
+void sched_sleep_current(uint32_t ticks)
+{
+    uint32_t i = g_current;
+    if (g_tasks[i].state != TASK_READY) return;
 
+    uint8_t p = g_tasks[i].priority;
+
+    g_tasks[i].wake_tick = g_tick + ticks;
+    g_tasks[i].state     = TASK_SLEEPING;
+
+    g_ready_bitmap     &= ~(1UL << i);
+    g_ready_by_prio[p] &= ~(1UL << i);
+    if (g_ready_by_prio[p] == 0) {
+        g_prio_bitmap &= ~(1UL << p);
+    }
+}
+
+uint32_t sched_current_id(void) { return g_current; }
 uint32_t sched_alive_count(void) { return g_alive_count; }
+uint32_t sched_get_tick(void) { return g_tick; }
 
 static void enter_idle(void)
 {
-    hal_uart_puts("[IDLE] no tasks ready - CPU halting\n");
+    hal_uart_puts("[IDLE] all tasks dead - CPU halting\n");
     __asm__ volatile("csrw mie, zero");
     uint32_t mstatus_val;
     __asm__ volatile("csrr %0, mstatus" : "=r"(mstatus_val));
@@ -127,11 +147,31 @@ static void enter_idle(void)
     while (1) { __asm__ volatile("wfi"); }
 }
 
+static void wake_sleeping_tasks(void)
+{
+    for (uint32_t i = 0; i < g_count; i++) {
+        if (g_tasks[i].state == TASK_SLEEPING &&
+            g_tasks[i].wake_tick <= g_tick) {
+            uint8_t p = g_tasks[i].priority;
+            g_tasks[i].state = TASK_READY;
+            g_ready_bitmap      |= (1UL << i);
+            g_ready_by_prio[p]  |= (1UL << i);
+            g_prio_bitmap       |= (1UL << p);
+        }
+    }
+}
+
+void sched_on_tick(void)
+{
+    g_tick++;
+    wake_sleeping_tasks();
+}
+
 uint32_t sched_tick(uint32_t current_sp)
 {
     if (g_count == 0) return current_sp;
 
-    if (g_tasks[g_current].state != 0) {
+    if (g_tasks[g_current].state != TASK_DEAD) {
         uint32_t cur_mepc;
         __asm__ volatile("csrr %0, mepc" : "=r"(cur_mepc));
         g_tasks[g_current].sp   = current_sp;
@@ -142,15 +182,19 @@ uint32_t sched_tick(uint32_t current_sp)
         enter_idle();
     }
 
-    uint32_t p = ctz32(g_prio_bitmap);
-    if (p >= 32) {
-        enter_idle();
+    /* Fallback: nothing ready (should not happen with idle task alive) */
+    if (g_prio_bitmap == 0) {
+        return current_sp;
     }
+
+    uint32_t p = ctz32(g_prio_bitmap);
+    if (p >= 32) return current_sp;
 
     uint32_t group_ready = g_ready_by_prio[p];
 
     uint32_t next;
-    if (g_tasks[g_current].state != 0 && g_tasks[g_current].priority == p) {
+    if (g_tasks[g_current].state == TASK_READY &&
+        g_tasks[g_current].priority == p) {
         uint32_t after = group_ready & ~((1UL << (g_current + 1)) - 1UL);
         next = (after != 0) ? ctz32(after) : ctz32(group_ready);
     } else {
