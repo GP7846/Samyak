@@ -67,6 +67,31 @@ void sched_kill_current(void)
 
 uint32_t sched_current_id(void) { return g_current; }
 
+uint32_t sched_alive_count(void)
+{
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < g_count; i++) {
+        if (g_tasks[i].state != 0) n++;
+    }
+    return n;
+}
+
+static void enter_idle(void)
+{
+    hal_uart_puts("[IDLE] no tasks ready - CPU halting (tickless)\n");
+    /* Disable timer interrupt - nothing scheduled */
+    __asm__ volatile("csrw mie, zero");
+    /* Enable global interrupts so external events can wake us */
+    uint32_t mstatus_val;
+    __asm__ volatile("csrr %0, mstatus" : "=r"(mstatus_val));
+    mstatus_val |= (1UL << 3);
+    __asm__ volatile("csrw mstatus, %0" : : "r"(mstatus_val));
+
+    while (1) {
+        __asm__ volatile("wfi");
+    }
+}
+
 uint32_t sched_tick(uint32_t current_sp)
 {
     if (g_count == 0) return current_sp;
@@ -77,6 +102,10 @@ uint32_t sched_tick(uint32_t current_sp)
     if (g_tasks[g_current].state != 0) {
         g_tasks[g_current].sp   = current_sp;
         g_tasks[g_current].mepc = cur_mepc;
+    }
+
+    if (sched_alive_count() == 0) {
+        enter_idle();
     }
 
     /* Find best (lowest number = highest priority) alive task */
@@ -90,7 +119,6 @@ uint32_t sched_tick(uint32_t current_sp)
     uint32_t chosen = g_current;
     if (g_tasks[g_current].state != 0 &&
         g_tasks[g_current].priority == best_pri) {
-        /* Current task already at best priority → rotate to next same-level */
         for (uint32_t k = 1; k < g_count; k++) {
             uint32_t idx = (g_current + k) % g_count;
             if (g_tasks[idx].state != 0 &&
@@ -100,7 +128,6 @@ uint32_t sched_tick(uint32_t current_sp)
             }
         }
     } else {
-        /* Current dead or lower priority → pick first with best_pri */
         for (uint32_t i = 0; i < g_count; i++) {
             if (g_tasks[i].state != 0 &&
                 g_tasks[i].priority == best_pri) {
