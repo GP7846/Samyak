@@ -9,11 +9,15 @@ static tcb_t    g_tasks[MAX_TASKS];
 static uint32_t g_current = 0;
 static uint32_t g_count   = 0;
 
-static const uint32_t g_user_regions[MAX_TASKS] = {
-    0x80500000, 0x80502000, 0x80504000, 0x80506000,
+/* Layout: data region, guard gap (unmapped), stack region */
+static const uint32_t g_user_data[MAX_TASKS] = {
+    0x80500000, 0x80504000, 0x80508000, 0x8050C000,
 };
-static const uint32_t g_user_stack_tops[MAX_TASKS] = {
-    0x80502000, 0x80504000, 0x80506000, 0x80508000,
+static const uint32_t g_user_stack[MAX_TASKS] = {
+    0x80502000, 0x80506000, 0x8050A000, 0x8050E000,
+};
+static const uint32_t g_user_stack_top[MAX_TASKS] = {
+    0x80503000, 0x80507000, 0x8050B000, 0x8050F000,
 };
 
 void sched_init(void)
@@ -34,7 +38,7 @@ int sched_create(void (*entry)(void))
     if (g_count >= MAX_TASKS) return -1;
     uint32_t idx = g_count;
     tcb_t *t = &g_tasks[idx];
-    uintptr_t top   = g_user_stack_tops[idx];
+    uintptr_t top   = g_user_stack_top[idx];
     uintptr_t frame = top - 128;
     uint32_t *fp = (uint32_t *)frame;
     for (int i = 0; i < 32; i++) fp[i] = 0;
@@ -50,7 +54,7 @@ void sched_start(void)
 {
     if (g_count == 0) return;
     g_current = 0;
-    pmp_set_task_region(g_user_regions[0]);
+    pmp_set_task_regions(g_user_data[0], g_user_stack[0]);
     __task_resume(g_tasks[0].sp, g_tasks[0].entry);
     while (1) { __asm__ volatile("wfi"); }
 }
@@ -81,7 +85,7 @@ uint32_t sched_tick(uint32_t current_sp)
     }
     g_current = next;
 
-    pmp_set_task_region(g_user_regions[g_current]);
+    pmp_set_task_regions(g_user_data[g_current], g_user_stack[g_current]);
 
     __asm__ volatile("csrw mepc, %0" : : "r"(g_tasks[g_current].mepc));
     return g_tasks[g_current].sp;

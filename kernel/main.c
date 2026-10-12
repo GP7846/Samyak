@@ -16,8 +16,17 @@ static void task_a(void)
 __attribute__((section(".user.text")))
 static void task_b(void)
 {
-    volatile uint32_t *c = (volatile uint32_t *)0x80502000UL;
-    while (1) { (*c)++; }
+    volatile uint32_t *c = (volatile uint32_t *)0x80504000UL;
+    uint32_t n = 0;
+    while (1) {
+        (*c)++;
+        n++;
+        if (n == 500U) {
+            /* Write to own guard page (0x80505000) — no PMP entry → fault */
+            volatile uint32_t *guard = (volatile uint32_t *)0x80505000UL;
+            *guard = 0xDEADBEEFUL;
+        }
+    }
 }
 
 static void enable_interrupts(void)
@@ -50,7 +59,7 @@ void kmain(void)
     hal_clint_init();
     enable_interrupts();
 
-    hal_uart_puts("Starting per-task isolation demo...\n");
+    hal_uart_puts("Starting stack guard demo...\n");
     sched_start();
 
     while (1) { __asm__ volatile("wfi"); }

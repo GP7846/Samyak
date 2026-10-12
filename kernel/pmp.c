@@ -4,8 +4,9 @@
 
 #define USER_CODE_BASE 0x80400000UL
 #define USER_CODE_ADDR ((USER_CODE_BASE >> 2) | 0x1FFUL)  /* 4KB NAPOT */
-#define CFG_CODE_RX    0x1DUL                              /* NAPOT, R+X, U */
-#define CFG_TASK_RW    0x1BUL                              /* NAPOT, R+W, U */
+
+#define CFG_CODE_RX 0x1DUL   /* NAPOT, R+X, U-mode */
+#define CFG_RW_U    0x1BUL   /* NAPOT, R+W, U-mode */
 
 static uint32_t g_granularity = 0;
 
@@ -30,7 +31,7 @@ void pmp_init(void)
     hal_uart_puthex(g_granularity);
     hal_uart_puts("\n");
 
-    /* Entry 0: user code region (R+X, U). Entry 1: disabled for now. */
+    /* PMP0 = user code, R+X, U. PMP1/2 set on task switch. */
     __asm__ volatile("csrw pmpaddr0, %0" : : "r"(USER_CODE_ADDR));
     __asm__ volatile("csrw pmpcfg0, %0" : : "r"(CFG_CODE_RX));
 
@@ -38,13 +39,17 @@ void pmp_init(void)
     hal_uart_puts("[PMP] init done\n");
 }
 
-void pmp_set_task_region(uint32_t base)
+void pmp_set_task_regions(uint32_t data_base, uint32_t stack_base)
 {
-    uint32_t addr = (base >> 2) | 0x3FFUL;  /* 8KB NAPOT */
+    /* PMP1: data (4KB NAPOT, RW, U). PMP2: stack (4KB NAPOT, RW, U). */
+    uint32_t data_addr  = (data_base  >> 2) | 0xFFUL;
+    uint32_t stack_addr = (stack_base >> 2) | 0xFFUL;
 
-    /* Disable entry 1 first, update addr, re-enable both */
+    uint32_t cfg = CFG_CODE_RX | (CFG_RW_U << 8) | (CFG_RW_U << 16);
+
+    /* Disable PMP1/2 temporarily, then commit */
     __asm__ volatile("csrw pmpcfg0, %0" : : "r"(CFG_CODE_RX));
-    __asm__ volatile("csrw pmpaddr1, %0" : : "r"(addr));
-    uint32_t cfg = CFG_CODE_RX | (CFG_TASK_RW << 8);
+    __asm__ volatile("csrw pmpaddr1, %0" : : "r"(data_addr));
+    __asm__ volatile("csrw pmpaddr2, %0" : : "r"(stack_addr));
     __asm__ volatile("csrw pmpcfg0, %0" : : "r"(cfg));
 }
