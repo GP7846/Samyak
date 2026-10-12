@@ -22,6 +22,7 @@ uint32_t syscall_dispatch(uint32_t sp, uint32_t mepc)
 
     uint32_t ret = 0;
     uint32_t do_switch = 0;
+    uint32_t advance_mepc = 1;
 
     switch (n) {
 
@@ -57,7 +58,9 @@ uint32_t syscall_dispatch(uint32_t sp, uint32_t mepc)
         uint32_t from, ptr, size;
         int r = ipc_recv(sched_current_id(), &from, &ptr, &size);
         if (r < 0) {
-            ret = (uint32_t)-1;
+            sched_block_current();
+            do_switch = 1;
+            advance_mepc = 0;   /* re-execute ecall on wake */
         } else {
             ret = from;
             frame[OFF_A1 / 4] = ptr;
@@ -86,8 +89,10 @@ uint32_t syscall_dispatch(uint32_t sp, uint32_t mepc)
 
     frame[OFF_A0 / 4] = ret;
 
-    uint32_t new_mepc = mepc + 4;
-    __asm__ volatile("csrw mepc, %0" : : "r"(new_mepc));
+    if (advance_mepc != 0U) {
+        uint32_t new_mepc = mepc + 4;
+        __asm__ volatile("csrw mepc, %0" : : "r"(new_mepc));
+    }
 
     if (do_switch != 0U) {
         return sched_tick(sp);
