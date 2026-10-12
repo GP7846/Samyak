@@ -3,33 +3,28 @@
 #include "../hal/hal_clint.h"
 #include "pmp.h"
 #include "sched.h"
-#include "syscall.h"
 
 extern void trap_entry(void);
-
-__attribute__((section(".user.text")))
-static void sys_exit(void)
-{
-    register uint32_t a7 __asm__("a7") = SYS_EXIT;
-    __asm__ volatile("ecall" : : "r"(a7) : "memory");
-}
 
 __attribute__((section(".user.text")))
 static void task_a(void)
 {
     volatile uint32_t *c = (volatile uint32_t *)0x80500000UL;
-    for (uint32_t i = 0; i < 3; i++) { (*c)++; }
-    sys_exit();
-    while (1) { }
+    while (1) { (*c)++; }
 }
 
 __attribute__((section(".user.text")))
 static void task_b(void)
 {
     volatile uint32_t *c = (volatile uint32_t *)0x80504000UL;
-    for (uint32_t i = 0; i < 3; i++) { (*c)++; }
-    sys_exit();
-    while (1) { }
+    while (1) { (*c)++; }
+}
+
+__attribute__((section(".user.text")))
+static void task_c(void)
+{
+    volatile uint32_t *c = (volatile uint32_t *)0x80508000UL;
+    while (1) { (*c)++; }
 }
 
 static void enable_interrupts(void)
@@ -57,12 +52,13 @@ void kmain(void)
     sched_init();
 
     sched_create(task_a, 0);
-    sched_create(task_b, 0);
+    sched_create(task_b, 1);
+    sched_create(task_c, 0);
 
     hal_clint_init();
     enable_interrupts();
 
-    hal_uart_puts("Starting tickless demo...\n");
+    hal_uart_puts("Starting O(1) scheduler demo...\n");
     sched_start();
 
     while (1) { __asm__ volatile("wfi"); }

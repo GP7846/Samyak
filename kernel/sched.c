@@ -6,18 +6,38 @@
 extern void __task_resume(uint32_t sp, uint32_t entry);
 
 static tcb_t    g_tasks[MAX_TASKS];
-static uint32_t g_current = 0;
-static uint32_t g_count   = 0;
+static uint32_t g_ready_bitmap = 0;
+static uint32_t g_prio_bitmap  = 0;
+static uint32_t g_alive_count  = 0;
+static uint32_t g_current      = 0;
+static uint32_t g_count        = 0;
 
 static const uint32_t g_user_data[MAX_TASKS] = {
     0x80500000, 0x80504000, 0x80508000, 0x8050C000,
+    0x80510000, 0x80514000, 0x80518000, 0x8051C000,
 };
 static const uint32_t g_user_stack[MAX_TASKS] = {
     0x80502000, 0x80506000, 0x8050A000, 0x8050E000,
+    0x80512000, 0x80516000, 0x8051A000, 0x8051E000,
 };
 static const uint32_t g_user_stack_top[MAX_TASKS] = {
     0x80503000, 0x80507000, 0x8050B000, 0x8050F000,
+    0x80513000, 0x80517000, 0x8051B000, 0x8051F000,
 };
+
+/* O(1) ctz via De Bruijn — portable, no Zbb needed */
+static const uint8_t debruijn32[32] = {
+    0,  1, 28,  2, 29, 14, 24,  3, 30, 22, 20, 15, 25, 17,  4,  8,
+    31, 27, 13, 23, 21, 19, 16,  7, 26, 12, 18,  6, 11,  5, 10,  9
+};
+
+static inline uint32_t ctz32(uint32_t v)
+{
+    if (v == 0) return 32;
+    uint32_t isolated = v & (~v + 1U);
+    uint32_t hash = (isolated * 0x077CB531U) >> 27;
+    return debruijn32[hash];
+}
 
 void sched_init(void)
 {
@@ -26,27 +46,37 @@ void sched_init(void)
         g_tasks[i].id       = i;
         g_tasks[i].sp       = 0;
         g_tasks[i].mepc     = 0;
-        g_tasks[i].entry    = 0;
         g_tasks[i].priority = 255;
     }
-    g_current = 0;
-    g_count   = 0;
+    g_ready_bitmap = 0;
+    g_prio_bitmap  = 0;
+    g_alive_count  = 0;
+    g_current      = 0;
+    g_count        = 0;
 }
 
 int sched_create(void (*entry)(void), uint8_t priority)
 {
     if (g_count >= MAX_TASKS) return -1;
+    if (priority >= 32) return -1;
+
     uint32_t idx = g_count;
     tcb_t *t = &g_tasks[idx];
+
     uintptr_t top   = g_user_stack_top[idx];
     uintptr_t frame = top - 128;
     uint32_t *fp = (uint32_t *)frame;
     for (int i = 0; i < 32; i++) fp[i] = 0;
+
     t->sp       = (uint32_t)frame;
     t->mepc     = (uint32_t)entry;
-    t->entry    = (uint32_t)entry;
     t->priority = priority;
     t->state    = 1;
+
+    g_ready_bitmap |= (1UL << idx);
+    g_prio_bitmap  |= (1UL << priority);
+    g_alive_count++;
+
     g_count++;
     return (int)idx;
 }
@@ -54,93 +84,87 @@ int sched_create(void (*entry)(void), uint8_t priority)
 void sched_start(void)
 {
     if (g_count == 0) return;
-    g_current = 0;
-    pmp_set_task_regions(g_user_data[0], g_user_stack[0]);
-    __task_resume(g_tasks[0].sp, g_tasks[0].entry);
+    uint32_t idx = ctz32(g_ready_bitmap);
+    g_current = idx;
+    pmp_set_task_regions(g_user_data[idx], g_user_stack[idx]);
+    __task_resume(g_tasks[idx].sp, g_tasks[idx].mepc);
     while (1) { __asm__ volatile("wfi"); }
 }
 
 void sched_kill_current(void)
 {
-    g_tasks[g_current].state = 0;
+    uint32_t i = g_current;
+    if (g_tasks[i].state == 0) return;
+
+    g_tasks[i].state = 0;
+    g_ready_bitmap &= ~(1UL << i);
+    g_alive_count--;
+
+    uint8_t p = g_tasks[i].priority;
+    uint32_t still = 0;
+    for (uint32_t k = 0; k < g_count; k++) {
+        if (g_tasks[k].state != 0 && g_tasks[k].priority == p) {
+            still = 1;
+            break;
+        }
+    }
+    if (still == 0) {
+        g_prio_bitmap &= ~(1UL << p);
+    }
 }
 
 uint32_t sched_current_id(void) { return g_current; }
 
-uint32_t sched_alive_count(void)
-{
-    uint32_t n = 0;
-    for (uint32_t i = 0; i < g_count; i++) {
-        if (g_tasks[i].state != 0) n++;
-    }
-    return n;
-}
+uint32_t sched_alive_count(void) { return g_alive_count; }
 
 static void enter_idle(void)
 {
-    hal_uart_puts("[IDLE] no tasks ready - CPU halting (tickless)\n");
-    /* Disable timer interrupt - nothing scheduled */
+    hal_uart_puts("[IDLE] no tasks ready - CPU halting\n");
     __asm__ volatile("csrw mie, zero");
-    /* Enable global interrupts so external events can wake us */
     uint32_t mstatus_val;
     __asm__ volatile("csrr %0, mstatus" : "=r"(mstatus_val));
     mstatus_val |= (1UL << 3);
     __asm__ volatile("csrw mstatus, %0" : : "r"(mstatus_val));
-
-    while (1) {
-        __asm__ volatile("wfi");
-    }
+    while (1) { __asm__ volatile("wfi"); }
 }
 
 uint32_t sched_tick(uint32_t current_sp)
 {
     if (g_count == 0) return current_sp;
 
-    uint32_t cur_mepc;
-    __asm__ volatile("csrr %0, mepc" : "=r"(cur_mepc));
-
     if (g_tasks[g_current].state != 0) {
+        uint32_t cur_mepc;
+        __asm__ volatile("csrr %0, mepc" : "=r"(cur_mepc));
         g_tasks[g_current].sp   = current_sp;
         g_tasks[g_current].mepc = cur_mepc;
     }
 
-    if (sched_alive_count() == 0) {
+    if (g_alive_count == 0) {
         enter_idle();
     }
 
-    /* Find best (lowest number = highest priority) alive task */
-    uint8_t best_pri = 255;
+    /* Highest-priority level with a ready task — O(1) */
+    uint32_t p = ctz32(g_prio_bitmap);
+
+    /* Build ready mask for this priority level */
+    uint32_t group_ready = 0;
     for (uint32_t i = 0; i < g_count; i++) {
-        if (g_tasks[i].state != 0 && g_tasks[i].priority < best_pri) {
-            best_pri = g_tasks[i].priority;
+        if (g_tasks[i].state != 0 && g_tasks[i].priority == p) {
+            group_ready |= (1UL << i);
         }
     }
 
-    uint32_t chosen = g_current;
-    if (g_tasks[g_current].state != 0 &&
-        g_tasks[g_current].priority == best_pri) {
-        for (uint32_t k = 1; k < g_count; k++) {
-            uint32_t idx = (g_current + k) % g_count;
-            if (g_tasks[idx].state != 0 &&
-                g_tasks[idx].priority == best_pri) {
-                chosen = idx;
-                break;
-            }
-        }
+    /* Round-robin within level */
+    uint32_t next;
+    if (g_tasks[g_current].state != 0 && g_tasks[g_current].priority == p) {
+        uint32_t after = group_ready & ~((1UL << (g_current + 1)) - 1UL);
+        next = (after != 0) ? ctz32(after) : ctz32(group_ready);
     } else {
-        for (uint32_t i = 0; i < g_count; i++) {
-            if (g_tasks[i].state != 0 &&
-                g_tasks[i].priority == best_pri) {
-                chosen = i;
-                break;
-            }
-        }
+        next = ctz32(group_ready);
     }
 
-    g_current = chosen;
-
+    g_current = next;
     pmp_set_task_regions(g_user_data[g_current], g_user_stack[g_current]);
-
     __asm__ volatile("csrw mepc, %0" : : "r"(g_tasks[g_current].mepc));
     return g_tasks[g_current].sp;
 }

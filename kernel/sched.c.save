@@ -1,0 +1,194 @@
+#include <stdint.h>
+#include "sched.h"
+#include "pmp.h"
+#include "../hal/hal_uart.h"
+
+extern void __task_resume(uint32_t sp, uint32_t entry);
+
+static tcb_t    g_tasks[MAX_TASKS];
+static uint32_t g_ready_bitmap = 0;                 /* bit i = task i ready */
+static uint32_t g_prio_bitmap  = 0;                 /* bit p = priority p has ready task */
+static uint32_t g_alive_count  = 0;
+static uint32_t g_current      = 0;
+static uint32_t g_count        = 0;
+
+static const uint32_t g_user_data[MAX_TASKS] = {
+    0x80500000, 0x80504000, 0x80508000, 0x8050C000,
+    0x80510000, 0x80514000, 0x80518000, 0x8051C000,
+};
+static const uint32_t g_user_stack[MAX_TASKS] = {
+    0x80502000, 0x80506000, 0x8050A000, 0x8050E000,
+static const uint8_t debruijn32[32] = {
+    0,  1, 28,  2, 29, 14, 24,  3, 30, 22, 20, 15, 25, 17,  4,  8,
+    31, 27, 13, 23, 21, 19, 16,  7, 26, 12, 18,  6, 11,  5, 10,  9
+};
+
+static inline uint32_t ctz32(uint32_t v)
+{
+    if (v == 0) return 32;
+    uint32_t isolated = v & (~v + 1U);        /* lowest set bit */
+    uint32_t hash = (isolated * 0x077CB531U) >> 27;
+    return debruijn32[hash];
+}    0x80512000, 0x80516000, 0x8051A000, 0x8051E000,
+};
+static const uint32_t g_user_stack_top[MAX_TASKS] = {
+    0x80503000, 0x80507000, 0x8050B000, 0x8050F000,
+    0x80513000, 0x80517000, 0x8051B000, 0x8051F000,
+};
+
+/* O(1) find-first-set: returns index of lowest set bit, or 32 if none */
+static inline uint32_t ctz32(uint32_t x)
+{
+    uint32_t r;
+    __asm__ volatile("ctz %0, %1" : "=r"(r) : "r"(x));
+    return r;
+}
+
+void sched_init(void)
+{
+    for (uint32_t i = 0; i < MAX_TASKS; i++) {
+        g_tasks[i].state    = 0;
+        g_tasks[i].id       = i;
+        g_tasks[i].sp       = 0;
+        g_tasks[i].mepc     = 0;
+        g_tasks[i].priority = 255;
+    }
+    g_ready_bitmap = 0;
+    g_prio_bitmap  = 0;
+    g_alive_count  = 0;
+    g_current      = 0;
+    g_count        = 0;
+}
+
+int sched_create(void (*entry)(void), uint8_t priority)
+{
+    if (g_count >= MAX_TASKS) return -1;
+    if (priority >= 32) return -1;
+
+    uint32_t idx = g_count;
+    tcb_t *t = &g_tasks[idx];
+
+    uintptr_t top   = g_user_stack_top[idx];
+    uintptr_t frame = top - 128;
+    uint32_t *fp = (uint32_t *)frame;
+    for (int i = 0; i < 32; i++) fp[i] = 0;
+
+    t->sp       = (uint32_t)frame;
+    t->mepc     = (uint32_t)entry;
+    t->priority = priority;
+    t->state    = 1;
+
+    /* Register in bitmaps — O(1) */
+    g_ready_bitmap |= (1UL << idx);
+    g_prio_bitmap  |= (1UL << priority);
+    g_alive_count++;
+
+    g_count++;
+    return (int)idx;
+}
+
+void sched_start(void)
+{
+    if (g_count == 0) return;
+
+    /* Pick first ready task via bitmap */
+    uint32_t idx = ctz32(g_ready_bitmap);
+    g_current = idx;
+
+    pmp_set_task_regions(g_user_data[idx], g_user_stack[idx]);
+    __task_resume(g_tasks[idx].sp, g_tasks[idx].mepc);
+
+    while (1) { __asm__ volatile("wfi"); }
+}
+
+void sched_kill_current(void)
+{
+    uint32_t i = g_current;
+    if (g_tasks[i].state == 0) return;
+
+    g_tasks[i].state = 0;
+    g_ready_bitmap &= ~(1UL << i);
+    g_alive_count--;
+
+    /* Recompute priority bitmap for this task's priority level */
+    uint8_t p = g_tasks[i].priority;
+    uint32_t still_has_prio = 0;
+    for (uint32_t k = 0; k < g_count; k++) {
+        if (g_tasks[k].state != 0 && g_tasks[k].priority == p) {
+            still_has_prio = 1;
+            break;
+        }
+    }
+    if (still_has_prio == 0) {
+        g_prio_bitmap &= ~(1UL << p);
+    }
+}
+
+uint32_t sched_current_id(void) { return g_current; }
+
+uint32_t sched_alive_count(void) { return g_alive_count; }
+
+static void enter_idle(void)
+{
+    hal_uart_puts("[IDLE] no tasks ready - CPU halting\n");
+    __asm__ volatile("csrw mie, zero");
+
+    uint32_t mstatus_val;
+    __asm__ volatile("csrr %0, mstatus" : "=r"(mstatus_val));
+    mstatus_val |= (1UL << 3);
+    __asm__ volatile("csrw mstatus, %0" : : "r"(mstatus_val));
+
+    while (1) { __asm__ volatile("wfi"); }
+}
+
+/* O(1) task selection: two ctz operations, zero loops */
+uint32_t sched_tick(uint32_t current_sp)
+{
+    if (g_count == 0) return current_sp;
+
+    /* Save current task context */
+    if (g_tasks[g_current].state != 0) {
+        uint32_t cur_mepc;
+        __asm__ volatile("csrr %0, mepc" : "=r"(cur_mepc));
+        g_tasks[g_current].sp   = current_sp;
+        g_tasks[g_current].mepc = cur_mepc;
+    }
+
+    if (g_alive_count == 0) {
+        enter_idle();
+    }
+
+    /* Find highest priority level that has a ready task — O(1) */
+    uint32_t p = ctz32(g_prio_bitmap);
+
+    /* Among tasks with that priority, find one — rotate within group */
+    uint32_t group_mask = (1UL << (p + 1)) - 1UL;
+    uint32_t group_ready = 0;
+    for (uint32_t i = 0; i < g_count; i++) {
+        if (g_tasks[i].state != 0 && g_tasks[i].priority == p) {
+            group_ready |= (1UL << i);
+        }
+    }
+    (void)group_mask;
+
+    /* Rotate: skip current task if same priority, pick next in group */
+    uint32_t next = 0;
+    if (g_tasks[g_current].state != 0 && g_tasks[g_current].priority == p) {
+        /* Rotate starting from current+1 */
+        uint32_t after_current = group_ready & ~((1UL << (g_current + 1)) - 1UL);
+        if (after_current != 0) {
+            next = ctz32(after_current);
+        } else {
+            next = ctz32(group_ready);
+        }
+    } else {
+        next = ctz32(group_ready);
+    }
+
+    g_current = next;
+
+    pmp_set_task_regions(g_user_data[g_current], g_user_stack[g_current]);
+
+    __asm__ volatile("csrw mepc, %0" : : "r"(g_tasks[g_current].mepc));
+    return g_tasks[g_current].sp;
+}

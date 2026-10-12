@@ -3,15 +3,14 @@
 
 #include <stdint.h>
 
-#define MAX_TASKS 4
+#define MAX_TASKS 32
 
 typedef struct {
     uint32_t sp;
     uint32_t mepc;
-    uint32_t entry;
     uint32_t id;
-    uint8_t  priority;
-    uint8_t  state;
+    uint8_t  priority;   /* 0 = highest, 31 = lowest */
+    uint8_t  state;      /* 0 = dead, 1 = ready */
     uint8_t  pad[2];
 } tcb_t;
 
