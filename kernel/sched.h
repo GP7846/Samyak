@@ -20,7 +20,6 @@ typedef struct {
     uint8_t  pad[2];
 } tcb_t;
 
-/* Task template — kernel registers these at boot */
 typedef struct {
     void    (*entry)(void);
     uint8_t   default_priority;
@@ -32,9 +31,9 @@ void     sched_init(void);
 int      sched_create(void (*entry)(void), uint8_t priority);
 int      sched_register_template(void (*entry)(void), uint8_t priority);
 int      sched_spawn(uint32_t template_id, uint8_t priority);
-
 void     sched_start(void);
 uint32_t sched_tick(uint32_t current_sp);
+void     sched_kill(uint32_t id);
 void     sched_kill_current(void);
 void     sched_sleep_current(uint32_t ticks);
 void     sched_block_current(void);

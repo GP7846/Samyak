@@ -7,7 +7,7 @@
 extern void __task_resume(uint32_t sp, uint32_t entry);
 
 static tcb_t    g_tasks[MAX_TASKS];
-static uint32_t g_task_used = 0;   /* bitmap of used slots */
+static uint32_t g_task_used = 0;
 static uint32_t g_ready_bitmap = 0;
 static uint32_t g_prio_bitmap  = 0;
 static uint32_t g_ready_by_prio[32] = {0};
@@ -95,7 +95,6 @@ int sched_register_template(void (*entry)(void), uint8_t priority)
     return (int)idx;
 }
 
-/* Internal: create a task at a specific slot */
 static int create_at_slot(uint32_t idx, void (*entry)(void), uint8_t priority)
 {
     if (idx >= MAX_TASKS) return -1;
@@ -127,7 +126,6 @@ static int create_at_slot(uint32_t idx, void (*entry)(void), uint8_t priority)
 int sched_create(void (*entry)(void), uint8_t priority)
 {
     if (priority >= 32) return -1;
-    /* Find free slot via bitmap */
     uint32_t free_bits = ~g_task_used & 0xFFFFFFFFUL;
     uint32_t idx = ctz32(free_bits);
     if (idx >= MAX_TASKS) return -1;
@@ -153,22 +151,27 @@ void sched_start(void)
     while (1) { __asm__ volatile("wfi"); }
 }
 
-void sched_kill_current(void)
+void sched_kill(uint32_t id)
 {
-    uint32_t i = g_current;
-    if (g_tasks[i].state == TASK_DEAD) return;
+    if (id >= MAX_TASKS) return;
+    if (g_tasks[id].state == TASK_DEAD) return;
 
-    uint8_t p = g_tasks[i].priority;
+    uint8_t p = g_tasks[id].priority;
 
-    g_tasks[i].state = TASK_DEAD;
-    g_task_used        &= ~(1UL << i);
-    g_ready_bitmap     &= ~(1UL << i);
-    g_ready_by_prio[p] &= ~(1UL << i);
+    g_tasks[id].state = TASK_DEAD;
+    g_task_used        &= ~(1UL << id);
+    g_ready_bitmap     &= ~(1UL << id);
+    g_ready_by_prio[p] &= ~(1UL << id);
     g_alive_count--;
 
     if (g_ready_by_prio[p] == 0) {
         g_prio_bitmap &= ~(1UL << p);
     }
+}
+
+void sched_kill_current(void)
+{
+    sched_kill(g_current);
 }
 
 static void remove_from_ready(uint32_t i, uint8_t p)

@@ -8,6 +8,7 @@
 #include "alloc.h"
 
 extern void trap_entry(void);
+extern void selftest_run(void);
 
 __attribute__((section(".user.text")))
 static uint32_t u_call1(uint32_t n, uint32_t a)
@@ -86,6 +87,11 @@ void kmain(void)
     hal_uart_puts("Samyak RTOS [OK]\n");
 
     pmp_init();
+
+    /* Run tests before real work */
+    selftest_run();
+
+    /* Reset state cleanly for the real boot */
     sched_init();
     ipc_init();
     alloc_init();
@@ -98,7 +104,7 @@ void kmain(void)
     hal_clint_init();
     enable_interrupts();
 
-    hal_uart_puts("Spawn demo: manager spawns 2 workers at runtime\n");
+    hal_uart_puts("Runtime demo:\n");
     sched_start();
 
     while (1) { __asm__ volatile("wfi"); }
