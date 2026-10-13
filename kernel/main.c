@@ -16,6 +16,7 @@
 
 extern void trap_entry(void);
 extern void selftest_run(void);
+extern void selftest_integration_run(void);
 
 __attribute__((section(".user.rodata")))
 static const char msg_worker[] = "worker\n";
@@ -119,6 +120,7 @@ void kmain(void)
         uint32_t len = 0;
         while (msg[len] != 0) len++;
         fs_create("hello.txt", (const uint8_t *)msg, len);
+        selftest_integration_run();
     }
 
     power_init();
