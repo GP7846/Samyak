@@ -20,6 +20,7 @@ extern void selftest_integration_run(void);
 extern void selftest_fault_run(void);
 extern void selftest_boundary_run(void);
 extern void selftest_stress_run(void);
+extern void selftest_long_run(void);
 
 __attribute__((section(".user.rodata")))
 static const char msg_worker[] = "worker\n";
@@ -132,6 +133,7 @@ void kmain(void)
         selftest_fault_run();
         selftest_boundary_run();
         selftest_stress_run();
+        selftest_long_run();
 #endif
     }
 

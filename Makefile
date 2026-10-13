@@ -14,7 +14,7 @@ SRCS_C_COMMON := kernel/main.c kernel/trap.c kernel/pmp.c kernel/sched.c \
                  drivers/virtio_blk.c hal/hal_uart.c hal/hal_clint.c
 
 # Test-only source files
-SRCS_C_TEST := tests/selftest.c tests/selftest_int.c tests/selftest_fault.c tests/selftest_bound.c tests/selftest_stress.c
+SRCS_C_TEST := tests/selftest.c tests/selftest_int.c tests/selftest_fault.c tests/selftest_bound.c tests/selftest_stress.c tests/selftest_long.c
 
 # Pick sources based on TEST flag
 ifeq ($(TEST),1)
