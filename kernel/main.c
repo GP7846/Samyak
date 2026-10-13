@@ -7,6 +7,7 @@
 #include "ipc.h"
 #include "alloc.h"
 #include "fs.h"
+#include "partition.h"
 #include "power.h"
 #include "../user/lib.h"
 #include "../drivers/driver.h"
@@ -106,6 +107,12 @@ void kmain(void)
     }
 
     if (blk_base != 0 && virtio_blk_init(blk_base) == 0) {
+        hal_uart_puts("[PART] writing default MBR\n");
+        part_write_default();
+        part_print();
+
+        /* SFS lives inside partition 1 now; keep using sector 1 as superblock
+           (fine for demo — a real impl would use part.start_lba). */
         fs_format();
         fs_mount();
         const char *msg = "Hello from Samyak FS!";
