@@ -7,45 +7,28 @@
 #include "ipc.h"
 #include "alloc.h"
 #include "../user/lib.h"
+#include "../drivers/driver.h"
+#include "../drivers/virtio_mmio.h"
 
 extern void trap_entry(void);
 extern void selftest_run(void);
 
 __attribute__((section(".user.rodata")))
-static const char msg_worker[] = "worker tick\n";
+static const char msg_worker[] = "worker\n";
 
 __attribute__((section(".user.rodata")))
-static const char msg_logger[] = "logger tick\n";
-
-__attribute__((section(".user.rodata")))
-static const char msg_fault[]  = "fault task starting\n";
+static const char msg_logger[] = "logger\n";
 
 __attribute__((section(".user.text")))
 static void task_worker(void)
 {
-    while (1) {
-        print(msg_worker);
-        task_sleep(10);
-    }
+    while (1) { print(msg_worker); task_sleep(10); }
 }
 
 __attribute__((section(".user.text")))
 static void task_logger(void)
 {
-    while (1) {
-        print(msg_logger);
-        task_sleep(15);
-    }
-}
-
-__attribute__((section(".user.text")))
-static void task_bad(void)
-{
-    print(msg_fault);
-    task_sleep(5);
-    volatile uint32_t *kernel = (volatile uint32_t *)0x80000000UL;
-    *kernel = 0xDEADBEEFUL;
-    while (1) { }
+    while (1) { print(msg_logger); task_sleep(15); }
 }
 
 __attribute__((section(".user.text")))
@@ -78,19 +61,33 @@ void kmain(void)
     pmp_init();
     selftest_run();
 
+    /* Driver discovery */
+    driver_init();
+    int n = virtio_mmio_scan();
+    hal_uart_puts("[DRV] found ");
+    hal_uart_puthex((uint32_t)n);
+    hal_uart_puts(" virtio devices\n");
+    for (int i = 0; i < driver_count(); i++) {
+        driver_t *d = driver_get(i);
+        hal_uart_puts("[DRV] ");
+        hal_uart_puts(d->name);
+        hal_uart_puts(" at ");
+        hal_uart_puthex(d->base);
+        hal_uart_puts("\n");
+    }
+
     sched_init();
     ipc_init();
     alloc_init();
 
     sched_create(task_logger, 0);
     sched_create(task_worker, 1);
-    sched_create(task_bad,    2);
     sched_create(task_idle,   31);
 
     hal_clint_init();
     enable_interrupts();
 
-    hal_uart_puts("libsamyak demo:\n");
+    hal_uart_puts("runtime:\n");
     sched_start();
 
     while (1) { __asm__ volatile("wfi"); }

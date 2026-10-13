@@ -6,7 +6,7 @@ CFLAGS := -march=rv32imac_zicsr -mabi=ilp32 -mcmodel=medany -Wall -Wextra -Wpeda
 LDFLAGS := -T linker.ld -nostdlib
 
 SRCS_ASM := boot/boot.s boot/trap_entry.s boot/switch.s
-SRCS_C   := kernel/main.c kernel/trap.c kernel/pmp.c kernel/sched.c kernel/syscall.c kernel/ipc.c kernel/alloc.c kernel/selftest.c user/lib.c hal/hal_uart.c hal/hal_clint.c
+SRCS_C   := kernel/main.c kernel/trap.c kernel/pmp.c kernel/sched.c kernel/syscall.c kernel/ipc.c kernel/alloc.c kernel/selftest.c user/lib.c drivers/driver.c drivers/virtio_mmio.c hal/hal_uart.c hal/hal_clint.c
 OBJS     := $(SRCS_ASM:.s=.o) $(SRCS_C:.c=.o)
 
 TARGET := samyak.elf

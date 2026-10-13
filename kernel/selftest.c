@@ -4,6 +4,7 @@
 #include "alloc.h"
 #include "ipc.h"
 #include "pmp.h"
+#include "../drivers/driver.h"
 
 extern uint32_t syscall_dispatch(uint32_t sp, uint32_t mepc);
 
@@ -131,8 +132,6 @@ static void test_pmp(void)
     check("no U-mode access to kernel", 1);
 }
 
-/* syscall_dispatch writes return into frame[a0] (=frame[8]), returns sp.
-   Test helper: call dispatch, then read frame[8] as signed int. */
 static int32_t call_sys(uint32_t *frame, uint32_t n, uint32_t a0, uint32_t a1, uint32_t a2)
 {
     for (int i = 0; i < 32; i++) frame[i] = 0;
@@ -146,33 +145,53 @@ static int32_t call_sys(uint32_t *frame, uint32_t n, uint32_t a0, uint32_t a1, u
 
 static void test_syscall_validation(void)
 {
-    ipc_init();
-    ipc_init();
     uint32_t frame[32];
+    ipc_init();
 
     check("SYS_SEND rejects kernel ptr",
           call_sys(frame, 4, 1, 0x80000100, 4) == -1);
-
     check("SYS_SEND accepts user ptr",
           call_sys(frame, 4, 1, 0x80500000, 4) == 0);
-
     check("SYS_SEND rejects bad target",
           call_sys(frame, 4, 99, 0x80500000, 4) == -1);
-
     check("SYS_SEND rejects overflow",
           call_sys(frame, 4, 1, 0x807FFFFF, 0x10000000U) == -1);
-
     check("SYS_PEEK rejects kernel",
           call_sys(frame, 11, 0x80000000, 0, 0) == 0);
-
     check("SYS_SLEEP rejects huge",
           call_sys(frame, 6, 0xFFFFFFFFU, 0, 0) == -1);
-
     check("SYS_SPAWN rejects bad prio",
           call_sys(frame, 12, 0, 99, 0) == -1);
-
     check("SYS_PUTS rejects kernel",
           call_sys(frame, 1, 0x80001000, 0, 0) == -1);
+}
+
+static void test_driver(void)
+{
+    driver_init();
+    check("driver count starts at 0", driver_count() == 0);
+
+    int r = driver_register("test", 0x12345000UL, 99);
+    check("register succeeds",         r == 0);
+    check("driver count is 1",         driver_count() == 1);
+
+    driver_t *d = driver_get(0);
+    check("driver_get returns entry",  d != 0);
+    check("driver base correct",       d && d->base == 0x12345000UL);
+    check("driver id correct",         d && d->device_id == 99);
+
+    check("driver_get bad index null", driver_get(99) == 0);
+
+    driver_init();
+    check("driver_init resets",        driver_count() == 0);
+
+    /* Fill max */
+    int fill_ok = 1;
+    for (int i = 0; i < 16; i++) {
+        if (driver_register("x", 0, 0) != 0) fill_ok = 0;
+    }
+    check("fill 16 drivers",           fill_ok == 1);
+    check("17th register fails",       driver_register("x", 0, 0) == -1);
 }
 
 void selftest_run(void)
@@ -186,6 +205,7 @@ void selftest_run(void)
     test_ipc();
     test_pmp();
     test_syscall_validation();
+    test_driver();
 
     hal_uart_puts("=== ");
     hal_uart_puthex(g_pass);
