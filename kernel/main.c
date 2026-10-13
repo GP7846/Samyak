@@ -6,63 +6,52 @@
 #include "syscall.h"
 #include "ipc.h"
 #include "alloc.h"
+#include "../user/lib.h"
 
 extern void trap_entry(void);
 extern void selftest_run(void);
 
-__attribute__((section(".user.text")))
-static uint32_t u_call1(uint32_t n, uint32_t a)
-{
-    register uint32_t a0 __asm__("a0") = a;
-    register uint32_t a7 __asm__("a7") = n;
-    __asm__ volatile("ecall" : "+r"(a0) : "r"(a7) : "memory");
-    return a0;
-}
-
-__attribute__((section(".user.text")))
-static uint32_t u_call2(uint32_t n, uint32_t a, uint32_t b)
-{
-    register uint32_t a0 __asm__("a0") = a;
-    register uint32_t a1 __asm__("a1") = b;
-    register uint32_t a7 __asm__("a7") = n;
-    __asm__ volatile("ecall" : "+r"(a0) : "r"(a1), "r"(a7) : "memory");
-    return a0;
-}
+__attribute__((section(".user.rodata")))
+static const char msg_worker[] = "worker tick\n";
 
 __attribute__((section(".user.rodata")))
-static const char w_msg[] = "W\n";
+static const char msg_logger[] = "logger tick\n";
 
 __attribute__((section(".user.rodata")))
-static const char m_msg[] = "M\n";
+static const char msg_fault[]  = "fault task starting\n";
 
 __attribute__((section(".user.text")))
-static void worker(void)
+static void task_worker(void)
 {
     while (1) {
-        u_call1(SYS_PUTS, (uint32_t)(uintptr_t)w_msg);
-        u_call1(SYS_SLEEP, 10);
+        print(msg_worker);
+        task_sleep(10);
     }
 }
 
 __attribute__((section(".user.text")))
-static void manager(void)
+static void task_logger(void)
 {
-    u_call2(SYS_SPAWN, 0, 1);
-    u_call2(SYS_SPAWN, 0, 1);
-
     while (1) {
-        u_call1(SYS_PUTS, (uint32_t)(uintptr_t)m_msg);
-        u_call1(SYS_SLEEP, 15);
+        print(msg_logger);
+        task_sleep(15);
     }
+}
+
+__attribute__((section(".user.text")))
+static void task_bad(void)
+{
+    print(msg_fault);
+    task_sleep(5);
+    volatile uint32_t *kernel = (volatile uint32_t *)0x80000000UL;
+    *kernel = 0xDEADBEEFUL;
+    while (1) { }
 }
 
 __attribute__((section(".user.text")))
 static void task_idle(void)
 {
-    register uint32_t a7 __asm__("a7") = SYS_YIELD;
-    while (1) {
-        __asm__ volatile("ecall" : : "r"(a7) : "memory");
-    }
+    while (1) { task_yield(); }
 }
 
 static void enable_interrupts(void)
@@ -87,24 +76,21 @@ void kmain(void)
     hal_uart_puts("Samyak RTOS [OK]\n");
 
     pmp_init();
-
-    /* Run tests before real work */
     selftest_run();
 
-    /* Reset state cleanly for the real boot */
     sched_init();
     ipc_init();
     alloc_init();
 
-    sched_register_template(worker, 1);
-
-    sched_create(manager, 0);
-    sched_create(task_idle, 31);
+    sched_create(task_logger, 0);
+    sched_create(task_worker, 1);
+    sched_create(task_bad,    2);
+    sched_create(task_idle,   31);
 
     hal_clint_init();
     enable_interrupts();
 
-    hal_uart_puts("Runtime demo:\n");
+    hal_uart_puts("libsamyak demo:\n");
     sched_start();
 
     while (1) { __asm__ volatile("wfi"); }
