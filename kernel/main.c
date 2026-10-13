@@ -18,6 +18,7 @@ extern void trap_entry(void);
 extern void selftest_run(void);
 extern void selftest_integration_run(void);
 extern void selftest_fault_run(void);
+extern void selftest_boundary_run(void);
 
 __attribute__((section(".user.rodata")))
 static const char msg_worker[] = "worker\n";
@@ -97,7 +98,10 @@ void kmain(void)
     }
 
     pmp_init();
+
+#ifdef TEST_BUILD
     selftest_run();
+#endif
 
     driver_init();
     virtio_mmio_scan();
@@ -121,8 +125,12 @@ void kmain(void)
         uint32_t len = 0;
         while (msg[len] != 0) len++;
         fs_create("hello.txt", (const uint8_t *)msg, len);
+
+#ifdef TEST_BUILD
         selftest_integration_run();
         selftest_fault_run();
+        selftest_boundary_run();
+#endif
     }
 
     power_init();

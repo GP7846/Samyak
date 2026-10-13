@@ -5,11 +5,28 @@ CFLAGS := -march=rv32imac_zicsr -mabi=ilp32 -mcmodel=medany -Wall -Wextra -Wpeda
 
 LDFLAGS := -T linker.ld -nostdlib
 
+# Common source files (kernel + drivers + user lib)
 SRCS_ASM := boot/boot.s boot/trap_entry.s boot/switch.s
-SRCS_C   := kernel/main.c kernel/trap.c kernel/pmp.c kernel/sched.c kernel/syscall.c kernel/ipc.c kernel/alloc.c kernel/selftest.c kernel/fs.c kernel/power.c kernel/partition.c kernel/memcpy.c kernel/selftest_int.c kernel/selftest_fault.c user/lib.c drivers/driver.c drivers/virtio_mmio.c drivers/virtio_blk.c hal/hal_uart.c hal/hal_clint.c
-OBJS     := $(SRCS_ASM:.s=.o) $(SRCS_C:.c=.o)
+SRCS_C_COMMON := kernel/main.c kernel/trap.c kernel/pmp.c kernel/sched.c \
+                 kernel/syscall.c kernel/ipc.c kernel/alloc.c kernel/fs.c \
+                 kernel/power.c kernel/partition.c kernel/memcpy.c \
+                 user/lib.c drivers/driver.c drivers/virtio_mmio.c \
+                 drivers/virtio_blk.c hal/hal_uart.c hal/hal_clint.c
 
+# Test-only source files
+SRCS_C_TEST := kernel/selftest.c kernel/selftest_int.c kernel/selftest_fault.c kernel/selftest_bound.c
+
+# Pick sources based on TEST flag
+ifeq ($(TEST),1)
+CFLAGS += -DTEST_BUILD
+SRCS_C := $(SRCS_C_COMMON) $(SRCS_C_TEST)
+TARGET := samyak-test.elf
+else
+SRCS_C := $(SRCS_C_COMMON)
 TARGET := samyak.elf
+endif
+
+OBJS := $(SRCS_ASM:.s=.o) $(SRCS_C:.c=.o)
 
 all: $(TARGET) disk.img
 
@@ -25,6 +42,7 @@ disk.img:
 
 $(TARGET): $(OBJS) linker.ld
 	$(CC) $(CFLAGS) $(LDFLAGS) $(OBJS) -o $@
+	@echo "[make] built $(TARGET)"
 
 run: $(TARGET) disk.img
 	qemu-system-riscv32 -M virt -bios none -nographic -smp 2 -kernel $(TARGET) \
@@ -33,7 +51,7 @@ run: $(TARGET) disk.img
 	  -device virtio-blk-device,drive=hd0
 
 clean:
-	rm -f $(OBJS) $(TARGET)
-	rm -f disk.img
+	rm -f boot/*.o kernel/*.o drivers/*.o hal/*.o user/*.o
+	rm -f samyak.elf samyak-test.elf disk.img
 
 .PHONY: all run clean
