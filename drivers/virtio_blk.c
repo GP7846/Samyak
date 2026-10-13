@@ -159,3 +159,42 @@ int virtio_blk_read(uint64_t sector, void *buf)
     for (int i = 0; i < 512; i++) ((uint8_t *)buf)[i] = data[i];
     return (*st == 0) ? 0 : -1;
 }
+
+int virtio_blk_write(uint64_t sector, const void *buf)
+{
+    blk_hdr_t *hdr  = (blk_hdr_t *)REQ_HDR_ADDR;
+    uint8_t   *st   = (uint8_t *)REQ_STATUS_ADDR;
+    uint8_t   *data = (uint8_t *)REQ_DATA_ADDR;
+
+    for (int i = 0; i < 512; i++) data[i] = ((const uint8_t *)buf)[i];
+
+    hdr->type   = 1;
+    hdr->ioprio = 0;
+    hdr->sector = sector;
+    *st = 0xFF;
+
+    desc[0].addr_lo = REQ_HDR_ADDR;   desc[0].addr_hi = 0;
+    desc[0].len = 16;  desc[0].flags = VQ_F_NEXT; desc[0].next = 1;
+
+    desc[1].addr_lo = REQ_DATA_ADDR;  desc[1].addr_hi = 0;
+    desc[1].len = 512; desc[1].flags = VQ_F_NEXT; desc[1].next = 2;
+
+    desc[2].addr_lo = REQ_STATUS_ADDR; desc[2].addr_hi = 0;
+    desc[2].len = 1; desc[2].flags = VQ_F_WRITE; desc[2].next = 0;
+
+    uint16_t av = *avail_idx;
+    avail_ring[av % VQ_SIZE] = 0;
+    __asm__ volatile("fence rw, rw" ::: "memory");
+    *avail_idx = av + 1;
+    __asm__ volatile("fence rw, rw" ::: "memory");
+    W(MMIO_QUEUE_NOTIFY, 0);
+
+    uint16_t old = *used_idx;
+    uint32_t spins = 0;
+    while (*used_idx == old) {
+        spins++;
+        if (spins > 200000000U) return -1;
+    }
+    W(MMIO_INT_ACK, R(MMIO_INT_STATUS));
+    return (*st == 0) ? 0 : -1;
+}
