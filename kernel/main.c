@@ -85,6 +85,13 @@ void kmain(void)
 {
     hal_uart_init();
     hal_uart_puts("Samyak RTOS [OK]\n");
+    {
+        uint32_t hid;
+        __asm__ volatile("csrr %0, mhartid" : "=r"(hid));
+        hal_uart_puts("[CPU] boot hart=");
+        hal_uart_puthex(hid);
+        hal_uart_puts("\n");
+    }
 
     pmp_init();
     selftest_run();

@@ -27,7 +27,7 @@ $(TARGET): $(OBJS) linker.ld
 	$(CC) $(CFLAGS) $(LDFLAGS) $(OBJS) -o $@
 
 run: $(TARGET) disk.img
-	qemu-system-riscv32 -M virt -bios none -nographic -kernel $(TARGET) \
+	qemu-system-riscv32 -M virt -bios none -nographic -smp 2 -kernel $(TARGET) \
 	  -global virtio-mmio.force-legacy=false \
 	  -drive file=disk.img,if=none,format=raw,id=hd0 \
 	  -device virtio-blk-device,drive=hd0

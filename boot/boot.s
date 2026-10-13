@@ -2,10 +2,13 @@
 .global _start
 
 _start:
-    # Set stack pointer to top of RAM
+    /* Read hart ID. Non-zero harts park forever. */
+    csrr t0, mhartid
+    bnez t0, park_hart
+
+    /* Hart 0: set stack, clear BSS, jump to kmain */
     la sp, _stack_top
 
-    # Clear BSS section
     la t0, _bss_start
     la t1, _bss_end
 1:
@@ -14,13 +17,13 @@ _start:
     addi t0, t0, 4
     j 1b
 2:
-
-    # Disable all interrupts (mie = 0)
     csrw mie, zero
-
-    # Jump to C main
     call kmain
-
-    # If kmain returns, loop forever
 3:
     j 3b
+
+/* Parked hart: spin in WFI forever */
+park_hart:
+4:
+    wfi
+    j 4b
