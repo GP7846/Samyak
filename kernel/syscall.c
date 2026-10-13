@@ -4,6 +4,8 @@
 #include "sched.h"
 #include "ipc.h"
 #include "alloc.h"
+#include "power.h"
+#include "power.h"
 
 #define OFF_A0  32
 #define OFF_A1  36
@@ -97,6 +99,15 @@ uint32_t syscall_dispatch(uint32_t sp, uint32_t mepc)
     case SYS_SPAWN:
         if (a1 >= 32U && a1 != 0xFFU) { ret = (uint32_t)-1; break; }
         ret = (uint32_t)sched_spawn(a0, (uint8_t)a1);
+        break;
+
+    case SYS_POWER_STATS:
+        switch (a0) {
+        case 0: ret = power_total_ticks(); break;
+        case 1: ret = power_idle_ticks();  break;
+        case 2: ret = power_current_state(); break;
+        default: ret = 0; break;
+        }
         break;
 
     default:

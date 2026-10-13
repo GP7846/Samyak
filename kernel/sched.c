@@ -2,6 +2,7 @@
 #include "sched.h"
 #include "pmp.h"
 #include "../hal/hal_uart.h"
+#include "power.h"
 #include "../hal/hal_clint.h"
 
 extern void __task_resume(uint32_t sp, uint32_t entry);
@@ -247,6 +248,9 @@ void sched_on_tick(void)
 {
     g_tick++;
     wake_sleeping_tasks();
+    /* Idle = only the priority-31 (idle) task is ready */
+    uint32_t next_p = ctz32(g_prio_bitmap);
+    power_on_tick(next_p < 31U);
 }
 
 uint32_t sched_tick(uint32_t current_sp)

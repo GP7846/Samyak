@@ -7,6 +7,7 @@
 #include "ipc.h"
 #include "alloc.h"
 #include "fs.h"
+#include "power.h"
 #include "../user/lib.h"
 #include "../drivers/driver.h"
 #include "../drivers/virtio_mmio.h"
@@ -31,6 +32,31 @@ __attribute__((section(".user.text")))
 static void task_logger(void)
 {
     while (1) { print(msg_logger); task_sleep(15); }
+}
+
+__attribute__((section(".user.text")))
+static void task_power_report(void)
+{
+    char *line = (char *)0x80500000UL;
+    while (1) {
+        register uint32_t a0 __asm__("a0") = 0;
+        register uint32_t a7 __asm__("a7") = 16;
+        __asm__ volatile("ecall" : "+r"(a0) : "r"(a7) : "memory");
+        uint32_t total = a0;
+
+        a0 = 1;
+        __asm__ volatile("ecall" : "+r"(a0) : "r"(a7) : "memory");
+        uint32_t idle = a0;
+
+        uint32_t pct = (total > 0) ? (idle * 100 / total) : 0;
+        line[0]='P'; line[1]='o'; line[2]='w'; line[3]='e'; line[4]='r';
+        line[5]=' ';
+        line[6]=(char)('0' + ((pct / 10) % 10));
+        line[7]=(char)('0' + (pct % 10));
+        line[8]='%'; line[9]='\n'; line[10]=0;
+        print(line);
+        task_sleep(50);
+    }
 }
 
 __attribute__((section(".user.text")))
@@ -64,57 +90,32 @@ void kmain(void)
     selftest_run();
 
     driver_init();
-    int n = virtio_mmio_scan();
-    hal_uart_puts("[DRV] ");
-    hal_uart_puthex((uint32_t)n);
-    hal_uart_puts(" virtio devices\n");
+    virtio_mmio_scan();
 
-    /* Find and init block device */
     uint32_t blk_base = 0;
     for (int i = 0; i < driver_count(); i++) {
         driver_t *d = driver_get(i);
-        if (d->device_id == VIRTIO_ID_BLOCK) {
-            blk_base = d->base;
-            break;
-        }
+        if (d->device_id == VIRTIO_ID_BLOCK) { blk_base = d->base; break; }
     }
 
     if (blk_base != 0 && virtio_blk_init(blk_base) == 0) {
-        hal_uart_puts("[FS] formatting disk\n");
-        if (fs_format() == 0) {
-            hal_uart_puts("[FS] mount\n");
-            if (fs_mount() == 0) {
-                const char *fname = "hello.txt";
-                const char *fdata = "Hello from Samyak file system!";
-                uint32_t len = 0;
-                while (fdata[len] != 0) len++;
-
-                hal_uart_puts("[FS] create hello.txt\n");
-                if (fs_create(fname, (const uint8_t *)fdata, len) == 0) {
-                    int fd = fs_open("hello.txt");
-                    if (fd >= 0) {
-                        uint8_t buf[64];
-                        int r = fs_read(fd, buf, sizeof(buf));
-                        fs_close(fd);
-                        if (r > 0) {
-                            hal_uart_puts("[FS] read back: ");
-                            for (int k = 0; k < r; k++) hal_uart_putc((char)buf[k]);
-                            hal_uart_puts("\n");
-                        }
-                    }
-                }
-                fs_list();
-            }
-        }
+        fs_format();
+        fs_mount();
+        const char *msg = "Hello from Samyak FS!";
+        uint32_t len = 0;
+        while (msg[len] != 0) len++;
+        fs_create("hello.txt", (const uint8_t *)msg, len);
     }
 
+    power_init();
     sched_init();
     ipc_init();
     alloc_init();
 
-    sched_create(task_logger, 0);
-    sched_create(task_worker, 1);
-    sched_create(task_idle,   31);
+    sched_create(task_power_report, 0);
+    sched_create(task_logger,       1);
+    sched_create(task_worker,       2);
+    sched_create(task_idle,         31);
 
     hal_clint_init();
     enable_interrupts();
