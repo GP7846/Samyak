@@ -1,9 +1,9 @@
 #include <stdint.h>
 #include "../hal/hal_uart.h"
-#include "sched.h"
-#include "alloc.h"
-#include "ipc.h"
-#include "fs.h"
+#include "../kernel/sched.h"
+#include "../kernel/alloc.h"
+#include "../kernel/ipc.h"
+#include "../kernel/fs.h"
 
 static uint32_t g_ipass = 0;
 static uint32_t g_ifail = 0;

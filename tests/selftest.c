@@ -1,9 +1,9 @@
 #include <stdint.h>
 #include "../hal/hal_uart.h"
-#include "sched.h"
-#include "alloc.h"
-#include "ipc.h"
-#include "pmp.h"
+#include "../kernel/sched.h"
+#include "../kernel/alloc.h"
+#include "../kernel/ipc.h"
+#include "../kernel/pmp.h"
 #include "../drivers/driver.h"
 
 extern uint32_t syscall_dispatch(uint32_t sp, uint32_t mepc);

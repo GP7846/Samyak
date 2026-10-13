@@ -14,7 +14,7 @@ SRCS_C_COMMON := kernel/main.c kernel/trap.c kernel/pmp.c kernel/sched.c \
                  drivers/virtio_blk.c hal/hal_uart.c hal/hal_clint.c
 
 # Test-only source files
-SRCS_C_TEST := kernel/selftest.c kernel/selftest_int.c kernel/selftest_fault.c kernel/selftest_bound.c
+SRCS_C_TEST := tests/selftest.c tests/selftest_int.c tests/selftest_fault.c tests/selftest_bound.c
 
 # Pick sources based on TEST flag
 ifeq ($(TEST),1)
@@ -51,7 +51,7 @@ run: $(TARGET) disk.img
 	  -device virtio-blk-device,drive=hd0
 
 clean:
-	rm -f boot/*.o kernel/*.o drivers/*.o hal/*.o user/*.o
+	rm -f boot/*.o kernel/*.o drivers/*.o hal/*.o user/*.o tests/*.o
 	rm -f samyak.elf samyak-test.elf disk.img
 
 .PHONY: all run clean
