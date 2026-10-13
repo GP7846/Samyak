@@ -41,6 +41,7 @@ void     sched_wake_task(uint32_t id);
 uint32_t sched_current_id(void);
 uint32_t sched_alive_count(void);
 uint32_t sched_get_tick(void);
+int      sched_is_alive(uint32_t id);
 void     sched_on_tick(void);
 
 #endif

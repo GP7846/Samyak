@@ -286,3 +286,9 @@ uint32_t sched_tick(uint32_t current_sp)
     __asm__ volatile("csrw mepc, %0" : : "r"(g_tasks[g_current].mepc));
     return g_tasks[g_current].sp;
 }
+
+int sched_is_alive(uint32_t id)
+{
+    if (id >= MAX_TASKS) return 0;
+    return (g_tasks[id].state != TASK_DEAD) ? 1 : 0;
+}

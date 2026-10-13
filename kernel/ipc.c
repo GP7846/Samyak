@@ -15,6 +15,7 @@ void ipc_init(void)
 int ipc_send(uint32_t from, uint32_t to, uint32_t ptr, uint32_t size)
 {
     if (to >= MAX_TASKS) return -1;
+    if (!sched_is_alive(to)) return -1;
     ipc_queue_t *q = &g_queues[to];
     uint32_t next = (q->head + 1) % IPC_QUEUE_DEPTH;
     if (next == q->tail) return -1;   /* queue full */
