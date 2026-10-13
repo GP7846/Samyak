@@ -9,6 +9,7 @@
 #include "../user/lib.h"
 #include "../drivers/driver.h"
 #include "../drivers/virtio_mmio.h"
+#include "../drivers/virtio_blk.h"
 
 extern void trap_entry(void);
 extern void selftest_run(void);
@@ -61,12 +62,13 @@ void kmain(void)
     pmp_init();
     selftest_run();
 
-    /* Driver discovery */
     driver_init();
     int n = virtio_mmio_scan();
     hal_uart_puts("[DRV] found ");
     hal_uart_puthex((uint32_t)n);
     hal_uart_puts(" virtio devices\n");
+
+    /* Init any virtio-blk found, read sector 0 */
     for (int i = 0; i < driver_count(); i++) {
         driver_t *d = driver_get(i);
         hal_uart_puts("[DRV] ");
@@ -74,6 +76,25 @@ void kmain(void)
         hal_uart_puts(" at ");
         hal_uart_puthex(d->base);
         hal_uart_puts("\n");
+
+        if (d->device_id == VIRTIO_ID_BLOCK) {
+            if (virtio_blk_init(d->base) == 0) {
+                hal_uart_puts("[BLK] init OK, reading sector 0\n");
+                static uint8_t buf[512];
+                if (virtio_blk_read(0, buf) == 0) {
+                    hal_uart_puts("[BLK] sector 0 first 16 bytes: ");
+                    for (int k = 0; k < 16; k++) {
+                        if (buf[k] >= 32 && buf[k] < 127) hal_uart_putc((char)buf[k]);
+                        else hal_uart_putc('.');
+                    }
+                    hal_uart_puts("\n");
+                } else {
+                    hal_uart_puts("[BLK] read FAILED\n");
+                }
+            } else {
+                hal_uart_puts("[BLK] init FAILED\n");
+            }
+        }
     }
 
     sched_init();
