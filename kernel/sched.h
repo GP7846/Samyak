@@ -2,13 +2,15 @@
 #define KERNEL_SCHED_H
 
 #include <stdint.h>
-
-#define MAX_TASKS 32
+#include "samyak_config.h"
 
 #define TASK_DEAD     0
 #define TASK_READY    1
 #define TASK_SLEEPING 2
 #define TASK_BLOCKED  3
+
+#define MAX_TASKS       CFG_MAX_TASKS
+#define TASK_STACK_SIZE CFG_TASK_STACK_SIZE
 
 typedef struct {
     uint32_t sp;
@@ -41,7 +43,7 @@ void     sched_wake_task(uint32_t id);
 uint32_t sched_current_id(void);
 uint32_t sched_alive_count(void);
 uint32_t sched_get_tick(void);
-int      sched_is_alive(uint32_t id);
 void     sched_on_tick(void);
+int      sched_is_alive(uint32_t id);
 
 #endif

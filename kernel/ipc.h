@@ -2,8 +2,9 @@
 #define KERNEL_IPC_H
 
 #include <stdint.h>
+#include "samyak_config.h"
 
-#define IPC_QUEUE_DEPTH 4
+#define IPC_QUEUE_DEPTH CFG_IPC_QUEUE_DEPTH
 
 typedef struct {
     uint32_t from;

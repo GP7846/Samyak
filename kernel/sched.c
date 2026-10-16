@@ -1,13 +1,14 @@
 #include <stdint.h>
 #include "sched.h"
+#include "samyak_config.h"
 #include "pmp.h"
-#include "../hal/hal_uart.h"
 #include "power.h"
+#include "../hal/hal_uart.h"
 #include "../hal/hal_clint.h"
 
 extern void __task_resume(uint32_t sp, uint32_t entry);
 
-static tcb_t    g_tasks[MAX_TASKS];
+static tcb_t    g_tasks[CFG_MAX_TASKS];
 static uint32_t g_task_used = 0;
 static uint32_t g_ready_bitmap = 0;
 static uint32_t g_prio_bitmap  = 0;
@@ -19,37 +20,6 @@ static uint32_t g_tick         = 0;
 
 static task_template_t g_templates[MAX_TEMPLATES];
 static uint32_t        g_template_count = 0;
-
-static const uint32_t g_user_data[MAX_TASKS] = {
-    0x80500000, 0x80504000, 0x80508000, 0x8050C000,
-    0x80510000, 0x80514000, 0x80518000, 0x8051C000,
-    0x80520000, 0x80524000, 0x80528000, 0x8052C000,
-    0x80530000, 0x80534000, 0x80538000, 0x8053C000,
-    0x80540000, 0x80544000, 0x80548000, 0x8054C000,
-    0x80550000, 0x80554000, 0x80558000, 0x8055C000,
-    0x80560000, 0x80564000, 0x80568000, 0x8056C000,
-    0x80570000, 0x80574000, 0x80578000, 0x8057C000,
-};
-static const uint32_t g_user_stack[MAX_TASKS] = {
-    0x80502000, 0x80506000, 0x8050A000, 0x8050E000,
-    0x80512000, 0x80516000, 0x8051A000, 0x8051E000,
-    0x80522000, 0x80526000, 0x8052A000, 0x8052E000,
-    0x80532000, 0x80536000, 0x8053A000, 0x8053E000,
-    0x80542000, 0x80546000, 0x8054A000, 0x8054E000,
-    0x80552000, 0x80556000, 0x8055A000, 0x8055E000,
-    0x80562000, 0x80566000, 0x8056A000, 0x8056E000,
-    0x80572000, 0x80576000, 0x8057A000, 0x8057E000,
-};
-static const uint32_t g_user_stack_top[MAX_TASKS] = {
-    0x80503000, 0x80507000, 0x8050B000, 0x8050F000,
-    0x80513000, 0x80517000, 0x8051B000, 0x8051F000,
-    0x80523000, 0x80527000, 0x8052B000, 0x8052F000,
-    0x80533000, 0x80537000, 0x8053B000, 0x8053F000,
-    0x80543000, 0x80547000, 0x8054B000, 0x8054F000,
-    0x80553000, 0x80557000, 0x8055B000, 0x8055F000,
-    0x80563000, 0x80567000, 0x8056B000, 0x8056F000,
-    0x80573000, 0x80577000, 0x8057B000, 0x8057F000,
-};
 
 static const uint8_t debruijn32[32] = {
     0,  1, 28,  2, 29, 14, 24,  3, 30, 22, 20, 15, 25, 17,  4,  8,
@@ -66,7 +36,7 @@ static inline uint32_t ctz32(uint32_t v)
 
 void sched_init(void)
 {
-    for (uint32_t i = 0; i < MAX_TASKS; i++) {
+    for (uint32_t i = 0; i < CFG_MAX_TASKS; i++) {
         g_tasks[i].state     = TASK_DEAD;
         g_tasks[i].id        = i;
         g_tasks[i].sp        = 0;
@@ -98,11 +68,11 @@ int sched_register_template(void (*entry)(void), uint8_t priority)
 
 static int create_at_slot(uint32_t idx, void (*entry)(void), uint8_t priority)
 {
-    if (idx >= MAX_TASKS) return -1;
+    if (idx >= CFG_MAX_TASKS) return -1;
     if (g_task_used & (1UL << idx)) return -1;
 
     tcb_t *t = &g_tasks[idx];
-    uintptr_t top   = g_user_stack_top[idx];
+    uintptr_t top   = CFG_TASK_STACK_TOP(idx);
     uintptr_t frame = top - 128;
     uint32_t *fp = (uint32_t *)frame;
     for (int i = 0; i < 32; i++) fp[i] = 0;
@@ -127,9 +97,11 @@ static int create_at_slot(uint32_t idx, void (*entry)(void), uint8_t priority)
 int sched_create(void (*entry)(void), uint8_t priority)
 {
     if (priority >= 32) return -1;
-    uint32_t free_bits = ~g_task_used & 0xFFFFFFFFUL;
+    uint32_t full_mask = (CFG_MAX_TASKS >= 32) ? 0xFFFFFFFFUL
+                        : ((1UL << CFG_MAX_TASKS) - 1UL);
+    uint32_t free_bits = ~g_task_used & full_mask;
     uint32_t idx = ctz32(free_bits);
-    if (idx >= MAX_TASKS) return -1;
+    if (idx >= CFG_MAX_TASKS) return -1;
     return create_at_slot(idx, entry, priority);
 }
 
@@ -147,14 +119,14 @@ void sched_start(void)
     if (g_ready_bitmap == 0) return;
     uint32_t idx = ctz32(g_ready_bitmap);
     g_current = idx;
-    pmp_set_task_regions(g_user_data[idx], g_user_stack[idx]);
+    pmp_set_task_regions(CFG_TASK_DATA_BASE(idx), CFG_TASK_STACK_BASE(idx));
     __task_resume(g_tasks[idx].sp, g_tasks[idx].mepc);
     while (1) { __asm__ volatile("wfi"); }
 }
 
 void sched_kill(uint32_t id)
 {
-    if (id >= MAX_TASKS) return;
+    if (id >= CFG_MAX_TASKS) return;
     if (g_tasks[id].state == TASK_DEAD) return;
 
     uint8_t p = g_tasks[id].priority;
@@ -170,18 +142,13 @@ void sched_kill(uint32_t id)
     }
 }
 
-void sched_kill_current(void)
-{
-    sched_kill(g_current);
-}
+void sched_kill_current(void) { sched_kill(g_current); }
 
 static void remove_from_ready(uint32_t i, uint8_t p)
 {
     g_ready_bitmap     &= ~(1UL << i);
     g_ready_by_prio[p] &= ~(1UL << i);
-    if (g_ready_by_prio[p] == 0) {
-        g_prio_bitmap &= ~(1UL << p);
-    }
+    if (g_ready_by_prio[p] == 0) g_prio_bitmap &= ~(1UL << p);
 }
 
 static void add_to_ready(uint32_t i, uint8_t p)
@@ -213,10 +180,15 @@ void sched_block_current(void)
 
 void sched_wake_task(uint32_t id)
 {
-    if (id >= MAX_TASKS) return;
+    if (id >= CFG_MAX_TASKS) return;
     if (g_tasks[id].state != TASK_BLOCKED) return;
-    uint8_t p = g_tasks[id].priority;
-    add_to_ready(id, p);
+    add_to_ready(id, g_tasks[id].priority);
+}
+
+int sched_is_alive(uint32_t id)
+{
+    if (id >= CFG_MAX_TASKS) return 0;
+    return (g_tasks[id].state != TASK_DEAD) ? 1 : 0;
 }
 
 uint32_t sched_current_id(void) { return g_current; }
@@ -248,7 +220,6 @@ void sched_on_tick(void)
 {
     g_tick++;
     wake_sleeping_tasks();
-    /* Idle = only the priority-31 (idle) task is ready */
     uint32_t next_p = ctz32(g_prio_bitmap);
     power_on_tick(next_p < 31U);
 }
@@ -282,13 +253,7 @@ uint32_t sched_tick(uint32_t current_sp)
     }
 
     g_current = next;
-    pmp_set_task_regions(g_user_data[g_current], g_user_stack[g_current]);
+    pmp_set_task_regions(CFG_TASK_DATA_BASE(g_current), CFG_TASK_STACK_BASE(g_current));
     __asm__ volatile("csrw mepc, %0" : : "r"(g_tasks[g_current].mepc));
     return g_tasks[g_current].sp;
-}
-
-int sched_is_alive(uint32_t id)
-{
-    if (id >= MAX_TASKS) return 0;
-    return (g_tasks[id].state != TASK_DEAD) ? 1 : 0;
 }
